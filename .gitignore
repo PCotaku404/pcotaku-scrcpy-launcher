@@ -1,0 +1,6 @@
+target/
+*.exe
+*.dmg
+*.msi
+.workbuddy/
+.DS_Store
