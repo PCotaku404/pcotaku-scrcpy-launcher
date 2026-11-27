@@ -1,0 +1,68 @@
+Scrcpy Launcher - Third Party Notices
+=====================================
+
+This application bundles third-party software. All copyrights and trademarks
+remain with their respective owners. The components below are distributed under
+their respective licenses.
+
+
+1. scrcpy 5.0.1
+   Copyright (C) Genymobile SAS and contributors
+   License: Apache License 2.0
+   Source: https://github.com/Genymobile/scrcpy
+   Full license text: see LICENSE-scrcpy.txt in this directory.
+
+2. Android Debug Bridge (adb) 37.0.1-15733141
+   Copyright (C) Google LLC and the Android Open Source Project
+   License: Apache License 2.0
+   Source: https://android.googlesource.com/platform/system/core/+/refs/heads/main/adb/
+   Note: Distributed as part of Google Platform Tools via the scrcpy release bundle.
+
+3. Simple DirectMedia Layer (SDL) 3.4.18
+   Copyright (C) 1996-2026 Sam Lantinga and SDL contributors
+   License: zlib License
+   Source: https://github.com/libsdl-org/SDL
+
+4. FFmpeg libraries (libavcodec 63.1.102, libavformat 63.1.102,
+   libavutil 61.1.102, libswresample 9.0.2)
+   Copyright (C) 2000-2026 the FFmpeg developers
+   License: GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later)
+   Source: https://ffmpeg.org/
+   Note: These are dynamically linked DLLs (avcodec-63.dll, avformat-63.dll,
+   avutil-61.dll, swresample-7.dll). Under LGPL section 6, you may obtain the
+   corresponding source from https://ffmpeg.org/releases/ or by writing to
+   the FFmpeg project. These DLLs are unmodified upstream builds.
+
+5. libusb 1.0.30
+   Copyright (C) 2007-2026 libusb contributors
+   License: GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later)
+   Source: https://libusb.info/  /  https://github.com/libusb/libusb
+
+6. Noto Sans SC (variable font)
+   Copyright (C) 2014-2026 Google LLC and the Noto project contributors
+   License: SIL Open Font License 1.1
+   Source: https://github.com/notofonts/noto-cjk
+   Full license text: see LICENSE-OFL.txt in this directory.
+   Note: Embedded in the application binary for Chinese text rendering.
+
+7. egui / eframe 0.32.3 (compiled into the launcher)
+   Copyright (C) 2022-2026 Emil Ernerfeldt and egui contributors
+   License: MIT OR Apache-2.0
+   Source: https://github.com/emilk/egui
+
+8. Rust standard library (statically linked runtime)
+   Copyright (C) 2010-2026 The Rust Foundation and contributors
+   License: MIT OR Apache-2.0
+   Source: https://www.rust-lang.org/
+
+
+License texts included in this installation:
+   LICENSE-scrcpy.txt   - Apache License 2.0 (scrcpy and adb)
+   LICENSE-OFL.txt      - SIL Open Font License 1.1 (Noto Sans SC)
+   THIRD_PARTY_NOTICES.txt - this file
+
+For SDL (zlib license) and FFmpeg/libusb (LGPL-2.1+), the license terms are
+available at the project URLs listed above. The binary DLLs are unmodified.
+
+
+Last updated: 2026-11-28
