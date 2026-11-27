@@ -1,0 +1,2 @@
+e9fb0c5479a05367b72a34cf0e19cf3cdc4ffd91dc0ea2ba3194933d203d029b *ScrcpyLauncher-1.0.0-setup.exe
+f25750af302c725cde3fb8c8c7122c6003853e0325988d373fd07cd8da014e13 *ScrcpyLauncher-1.0.0-arm64.dmg
