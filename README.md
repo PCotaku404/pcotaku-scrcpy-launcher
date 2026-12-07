@@ -1,6 +1,6 @@
 # Scrcpy Launcher
 
-一个给 [scrcpy](https://github.com/Genymobile/scrcpy) 用的轻量图形启动器。选设备、选分辨率、选帧率、连接时保持亮屏，点一下就开始投屏。
+一个给 [scrcpy](https://github.com/Genymobile/scrcpy) 用的轻量图形启动器。选设备、选分辨率、选帧率、连接时保持亮屏，点一下就开始投屏。Apple 风格界面，Windows / macOS / Linux 三端一套视觉。
 
 ![界面截图](assets/readme-screenshot.png)
 
@@ -12,10 +12,15 @@ scrcpy 本身是命令行工具，每次投屏都要敲一长串参数。这个�
 
 ## 功能
 
-- 自动扫描 adb 设备，下拉选择（显示型号和序列号）
+- Apple 风格卡片界面，浅色 / 深色跟随系统，右上角可切换，三端一致
+- 自动扫描 adb 设备，下拉选择（显示型号和序列号，标注 USB / 无线）
 - 分辨率：720 / 960 / 1280 / 原生 / 自定义
 - 帧率：15 / 30 / 60 / 原生
 - 连接时保持亮屏（用 scrcpy 的 `--screen-off-timeout`，断开后自动恢复原锁屏时间）
+- **无线投屏**，三种方式按手机系统选：
+  - 方式一 · USB 一键开启：`tcpip 5555` + 自动读取手机 IP 连接（兼容旧机型，首次需插线）
+  - 方式二 · 配对码（Android 11+）：手机「开发者选项 → 无线调试 → 使用配对码配对设备」，填配对地址和配对码执行 `adb pair`，全程无需 USB；配对后用手机显示的连接地址连接
+  - 方式三 · 手动连接：已知 `IP:端口` 直接连接，并可一键断开
 - 启动 / 停止投屏
 - 底部实时运行日志；子进程无控制台窗口
 
@@ -27,16 +32,19 @@ scrcpy 本身是命令行工具，每次投屏都要敲一长串参数。这个�
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| Windows | `ScrcpyLauncher-1.0.0-setup.exe` | 当前用户安装，无需管理员权限 |
-| macOS (Apple Silicon) | `ScrcpyLauncher-1.0.0-arm64.dmg` | 拖进「应用程序」即可 |
+| Windows | `ScrcpyLauncher-1.1.0-setup.exe` | 当前用户安装，无需管理员权限 |
+| macOS (Apple Silicon) | `ScrcpyLauncher-1.1.0-arm64.dmg` | 拖进「应用程序」即可 |
+| Linux (x86-64) | `scrcpy-launcher_1.1.0_amd64.deb` | `sudo apt install ./scrcpy-launcher_1.1.0_amd64.deb` |
 
-Windows 安装包带简体中文安装向导；macOS 的 DMG 已做 ad-hoc 签名。
+Windows 安装包带简体中文安装向导；macOS 的 DMG 已做 ad-hoc 签名；Linux 包依赖系统自带的 `adb` 与 `scrcpy`，apt 会自动安装。校验值见 `SHA256SUMS.txt`。
 
 ## 使用
 
 1. 手机开启「USB 调试」，用 USB 连上电脑，首次连接时在手机上点「允许」。
 2. 打开 Scrcpy Launcher，点「刷新」选择设备。
 3. 选好分辨率和帧率，点「启动投屏」。
+
+无线投屏（Android 11+，无需 USB）：手机打开「开发者选项 → 无线调试 → 使用配对码配对设备」，记下配对地址和 6 位配对码；在启动器「方式二」填入后点「配对」。配对完成后回到手机的无线调试主界面查看「IP 地址和端口」（与配对端口不同），填入「方式三」的地址框点「连接」，最后在顶部设备列表选中该设备即可投屏。
 
 如果 macOS 上提示「无法打开，因为来自身份不明的开发者」：
 
@@ -46,7 +54,7 @@ xattr -dr com.apple.quarantine "/Applications/Scrcpy Launcher.app"
 
 ## 从源码构建
 
-需要 Rust（MSVC 或 macOS 的 Xcode Command Line Tools）。
+需要 Rust（Windows 用 MSVC，macOS 用 Xcode Command Line Tools，Linux 用 build-essential）。
 
 Windows：
 
@@ -62,6 +70,15 @@ bash macos/build-app.sh
 ```
 
 macOS 构建脚本会自动下载官方 scrcpy ARM 运行时、组装 `.app`、签名并生成 DMG。
+
+Linux (Ubuntu / Debian)：
+
+```bash
+bash linux-build.sh      # 装依赖并编译，产物在 ~/.cache/scrcpy-gui-target/release/scrcpy-gui
+bash linux-package.sh    # 打成 .deb，输出到 installer-output/
+```
+
+Linux 版运行依赖系统 `adb` 与 `scrcpy`：`sudo apt install -y adb scrcpy`。
 
 ## 第三方组件与许可
 

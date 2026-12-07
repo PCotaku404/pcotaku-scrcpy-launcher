@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Scrcpy Launcher
+Name[zh_CN]=Scrcpy 启动器
+Comment=Graphical launcher for scrcpy
+Comment[zh_CN]=scrcpy 图形启动器
+Exec=scrcpy-launcher
+Icon=scrcpy-launcher
+Terminal=false
+Categories=Utility;
+Keywords=scrcpy;adb;android;screen;mirror;
+StartupNotify=true

@@ -1,3 +1,5 @@
+mod theme;
+
 use eframe::egui;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -22,6 +24,13 @@ const ADB_BIN: &str = "adb.exe";
 const SCRCPY_BIN: &str = "scrcpy.exe";
 #[cfg(windows)]
 const DEV_ROOT: &str = r"C:\Users\29682\WorkBuddy\2026-11-27-21-06-48\tools\scrcpy-win64-v5.0.1";
+
+#[cfg(target_os = "linux")]
+const ADB_BIN: &str = "adb";
+#[cfg(target_os = "linux")]
+const SCRCPY_BIN: &str = "scrcpy";
+#[cfg(target_os = "linux")]
+const DEV_ROOT: &str = "/usr/bin";
 
 #[cfg(target_os = "macos")]
 const ADB_BIN: &str = "adb";
@@ -56,6 +65,11 @@ fn runtime_binary(name: &str) -> PathBuf {
                 dir.join("../Resources/scrcpy").join(name),
                 dir.join("scrcpy").join(name),
             ];
+            #[cfg(target_os = "linux")]
+            let candidates = [
+                dir.join("scrcpy").join(name),
+                dir.join("../lib/scrcpy").join(name),
+            ];
             for p in candidates.iter() {
                 if p.is_file() {
                     return p.clone();
@@ -76,10 +90,52 @@ struct Device {
     state: String,
 }
 
+impl Device {
+    /// adb serial for wireless devices looks like "192.168.1.5:5555".
+    fn is_wireless(&self) -> bool {
+        self.serial.contains(':') && self.serial.parse::<u64>().is_err()
+    }
+}
+
 enum AppMsg {
     Devices(Vec<Device>),
     Error(String),
     Log(String),
+    /// Wireless operation finished; text is a human-readable result.
+    WirelessResult(String),
+    /// Android 11+ pairing succeeded; carries the result text and phone IP for pre-filling.
+    Paired(String, String),
+}
+
+/// Read the device's WLAN IP via adb shell (several fallbacks across ROMs).
+fn device_wlan_ip(adb: &std::path::Path, serial: &str) -> Option<String> {
+    // Method 1: modern ip command
+    if let Ok(out) = hidden_command(adb)
+        .args(["-s", serial, "shell", "ip", "-f", "inet", "addr", "show", "wlan0"])
+        .output()
+    {
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("inet ") {
+                let ip = rest.split('/').next().unwrap_or("").trim();
+                if !ip.is_empty() && ip != "127.0.0.1" {
+                    return Some(ip.to_string());
+                }
+            }
+        }
+    }
+    // Method 2: DHCP property (common on MIUI / older ROMs)
+    if let Ok(out) = hidden_command(adb)
+        .args(["-s", serial, "shell", "getprop", "dhcp.wlan0.ipaddress"])
+        .output()
+    {
+        let ip = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !ip.is_empty() && ip != "127.0.0.1" {
+            return Some(ip);
+        }
+    }
+    None
 }
 
 struct LauncherApp {
@@ -95,6 +151,18 @@ struct LauncherApp {
     status: String,
     logs: Vec<String>,
     child: Option<Child>,
+    /// Manual wireless address input (IP[:port]).
+    wireless_addr: String,
+    /// Android 11+ pairing: address from "Pair device with pairing code" (IP:pair_port).
+    pair_addr: String,
+    /// Android 11+ pairing: 6-digit pairing code shown on the phone.
+    pair_code: String,
+    wireless_busy: bool,
+    /// 0 = USB one-click, 1 = pairing code, 2 = manual connect.
+    wireless_tab: usize,
+    dark: bool,
+    show_log: bool,
+    scroll_to_log: bool,
 }
 
 fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -128,6 +196,12 @@ fn install_chinese_font(ctx: &egui::Context) {
 impl LauncherApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_chinese_font(&cc.egui_ctx);
+        let dark = match std::env::var("SCRCPY_GUI_THEME").ok().as_deref() {
+            Some("dark") => true,
+            Some("light") => false,
+            _ => cc.egui_ctx.style().visuals.dark_mode,
+        };
+        theme::apply(&cc.egui_ctx, dark);
         let (tx, rx) = mpsc::channel();
         let mut app = Self {
             devices: Vec::new(),
@@ -142,6 +216,14 @@ impl LauncherApp {
             status: "准备就绪".to_owned(),
             logs: Vec::new(),
             child: None,
+            wireless_addr: String::new(),
+            pair_addr: String::new(),
+            pair_code: String::new(),
+            wireless_busy: false,
+            wireless_tab: 0,
+            dark,
+            show_log: false,
+            scroll_to_log: false,
         };
         app.scan_devices();
         app
@@ -294,6 +376,194 @@ impl LauncherApp {
         self.status = "已停止 scrcpy".to_owned();
         self.logs.push(">>> 已停止 scrcpy".to_owned());
     }
+
+    /// Enable wireless ADB on the selected USB device: tcpip 5555 -> read IP -> connect.
+    fn enable_wireless(&mut self) {
+        if self.wireless_busy {
+            return;
+        }
+        if self.devices.is_empty() {
+            self.status = "没有可用设备，请先用 USB 连接手机".to_owned();
+            return;
+        }
+        let device = &self.devices[self.selected];
+        if device.is_wireless() {
+            self.status = "当前选中的是无线设备，无需开启无线".to_owned();
+            return;
+        }
+        if device.state != "device" {
+            self.status = format!("设备状态为 {}，无法开启无线", device.state);
+            return;
+        }
+
+        let serial = device.serial.clone();
+        let model = device.model.clone();
+        self.wireless_busy = true;
+        self.status = format!("正在为 {} 开启无线...", model);
+        self.logs.push(format!(">>> 开启无线: {} (tcpip 5555)", serial));
+        let tx = self.tx.clone();
+
+        thread::spawn(move || {
+            let adb = runtime_binary(ADB_BIN);
+            let result = (|| -> Result<String, String> {
+                // Step 1: switch device to TCP/IP mode on port 5555
+                let out = hidden_command(&adb)
+                    .args(["-s", &serial, "tcpip", "5555"])
+                    .output()
+                    .map_err(|e| format!("tcpip 执行失败: {}", e))?;
+                if !out.status.success() {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    return Err(format!("tcpip 失败: {}", if err.is_empty() { "未知错误" } else { &err }));
+                }
+
+                // Step 2: read WLAN IP (device may drop USB briefly after tcpip)
+                let ip = device_wlan_ip(&adb, &serial)
+                    .ok_or_else(|| "读取设备 WLAN IP 失败，请确认手机已连接 WiFi".to_string())?;
+                let target = format!("{}:5555", ip);
+
+                // Step 3: connect over WiFi
+                let out = hidden_command(&adb)
+                    .args(["connect", &target])
+                    .output()
+                    .map_err(|e| format!("connect 执行失败: {}", e))?;
+                let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let combined = format!("{} {}", text, stderr);
+                if combined.contains("connected to") || combined.contains("already connected") {
+                    Ok(format!("无线已开启: {} ({})", target, combined))
+                } else {
+                    Err(format!("连接 {} 未成功: {}", target, combined.trim()))
+                }
+            })();
+            let _ = tx.send(match result {
+                Ok(msg) => AppMsg::WirelessResult(msg),
+                Err(e) => AppMsg::Error(e),
+            });
+        });
+    }
+
+    /// Connect to a manually entered IP[:port].
+    fn connect_wireless(&mut self) {
+        if self.wireless_busy {
+            return;
+        }
+        let mut addr = self.wireless_addr.trim().to_string();
+        if addr.is_empty() {
+            self.status = "请输入设备 IP（可带端口）".to_owned();
+            return;
+        }
+        // Default port 5555 if none given
+        if !addr.contains(':') {
+            addr.push_str(":5555");
+        }
+        self.wireless_busy = true;
+        self.status = format!("正在连接 {}...", addr);
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let adb = runtime_binary(ADB_BIN);
+            let result = match hidden_command(&adb).args(["connect", &addr]).output() {
+                Ok(out) => {
+                    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    let combined = format!("{} {}", text, stderr);
+                    if combined.contains("connected to") || combined.contains("already connected") {
+                        Ok(format!("已连接: {}", addr))
+                    } else {
+                        Err(format!("连接失败: {}", combined.trim()))
+                    }
+                }
+                Err(e) => Err(format!("connect 执行失败: {}", e)),
+            };
+            let _ = tx.send(match result {
+                Ok(msg) => AppMsg::WirelessResult(msg),
+                Err(e) => AppMsg::Error(e),
+            });
+        });
+    }
+
+    /// Android 11+ wireless debugging: `adb pair IP:pair_port CODE`.
+    /// Pairing and connecting are two separate steps: the phone shows a
+    /// pairing port for this dialog and a different connection port on the
+    /// main "Wireless debugging" screen, so we only pre-fill the IP here.
+    fn pair_wireless(&mut self) {
+        if self.wireless_busy {
+            return;
+        }
+        let addr = self.pair_addr.trim().to_string();
+        let code = self.pair_code.trim().to_string();
+        if addr.is_empty() || code.is_empty() {
+            self.status = "请填写配对地址和配对码".to_owned();
+            return;
+        }
+        if !addr.contains(':') {
+            self.status = "配对地址需要带端口，例如 192.168.1.5:37371".to_owned();
+            return;
+        }
+        self.wireless_busy = true;
+        self.status = format!("正在配对 {}...", addr);
+        self.logs.push(format!(">>> adb pair {} {}", addr, code));
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let adb = runtime_binary(ADB_BIN);
+            let result = match hidden_command(&adb).args(["pair", &addr, &code]).output() {
+                Ok(out) => {
+                    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    let combined = format!("{} {}", stdout, stderr).trim().to_string();
+                    let lower = combined.to_lowercase();
+                    if lower.contains("successfully paired") || lower.contains("paired to") {
+                        Ok(combined)
+                    } else {
+                        Err(format!("配对失败: {}", if combined.is_empty() { "未知错误" } else { &combined }))
+                    }
+                }
+                Err(e) => Err(format!("pair 执行失败: {}", e)),
+            };
+            let msg = match result {
+                Ok(detail) => {
+                    let ip = addr.rsplit_once(':').map(|p| p.0).unwrap_or(&addr).to_string();
+                    let msg = format!("配对成功（{}）。请在手机「无线调试」主界面查看 IP 地址和端口，再填入手动连接", detail);
+                    AppMsg::Paired(msg, ip)
+                }
+                Err(e) => AppMsg::Error(e),
+            };
+            let _ = tx.send(msg);
+        });
+    }
+
+    /// Disconnect the selected wireless device, or the manually entered address.
+    fn disconnect_wireless(&mut self) {
+        if self.wireless_busy {
+            return;
+        }
+        let target = if self.selected < self.devices.len() && self.devices[self.selected].is_wireless() {
+            self.devices[self.selected].serial.clone()
+        } else if !self.wireless_addr.trim().is_empty() {
+            let mut a = self.wireless_addr.trim().to_string();
+            if !a.contains(':') { a.push_str(":5555"); }
+            a
+        } else {
+            self.status = "请选择无线设备或输入地址".to_owned();
+            return;
+        };
+        self.wireless_busy = true;
+        self.status = format!("正在断开 {}...", target);
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let adb = runtime_binary(ADB_BIN);
+            let result = match hidden_command(&adb).args(["disconnect", &target]).output() {
+                Ok(out) => {
+                    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    Ok(format!("已断开 {}: {}", target, text))
+                }
+                Err(e) => Err(format!("disconnect 执行失败: {}", e)),
+            };
+            let _ = tx.send(match result {
+                Ok(msg) => AppMsg::WirelessResult(msg),
+                Err(e) => AppMsg::Error(e),
+            });
+        });
+    }
 }
 
 impl eframe::App for LauncherApp {
@@ -309,8 +579,28 @@ impl eframe::App for LauncherApp {
                     self.scanning = false;
                 }
                 AppMsg::Error(e) => {
-                    self.status = e;
+                    self.status = e.clone();
+                    self.logs.push(format!("!!! {}", e));
                     self.scanning = false;
+                    self.wireless_busy = false;
+                }
+                AppMsg::WirelessResult(msg) => {
+                    self.status = msg.clone();
+                    self.logs.push(format!(">>> {}", msg));
+                    self.wireless_busy = false;
+                    // Refresh the device list so the new wireless device shows up.
+                    self.scan_devices();
+                }
+                AppMsg::Paired(msg, ip) => {
+                    self.status = msg.clone();
+                    self.logs.push(format!(">>> {}", msg));
+                    self.wireless_busy = false;
+                    // Prefill the IP; the user still needs the connection port,
+                    // which the phone shows separately from the pairing port.
+                    if self.wireless_addr.trim().is_empty() {
+                        self.wireless_addr = format!("{}:", ip);
+                    }
+                    self.wireless_tab = 2;
                 }
                 AppMsg::Log(line) => {
                     self.logs.push(line);
@@ -325,116 +615,399 @@ impl eframe::App for LauncherApp {
             ctx.request_repaint();
         }
 
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("scrcpy 启动器");
-            ui.separator();
+        let p = theme::palette(self.dark);
 
-            ui.horizontal(|ui| {
-                ui.label("设备:");
-                if self.scanning {
-                    ui.label("扫描中...");
-                } else if self.devices.is_empty() {
-                    ui.label("(未发现设备)");
-                } else {
-                    let selected_text = &self.devices[self.selected].model;
-                    egui::ComboBox::from_id_salt("device")
-                        .selected_text(selected_text)
-                        .show_ui(ui, |ui| {
-                            for (i, d) in self.devices.iter().enumerate() {
-                                let text = format!("{}  [{}]", d.model, d.serial);
-                                ui.selectable_value(&mut self.selected, i, text);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin::same(20)))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        // ---------- Header ----------
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    egui::RichText::new("Scrcpy Launcher")
+                                        .size(23.0)
+                                        .strong()
+                                        .color(p.text),
+                                );
+                                ui.add_space(2.0);
+                                theme::caption(ui, p, "scrcpy 启动器");
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let label = if self.dark { "浅色" } else { "深色" };
+                                    if theme::secondary(ui, p, label, true).clicked() {
+                                        self.dark = !self.dark;
+                                        theme::apply(ctx, self.dark);
+                                        ctx.request_repaint();
+                                    }
+                                },
+                            );
+                        });
+
+                        ui.add_space(12.0);
+
+                        // ---------- Device ----------
+                        theme::card(ui, p, |ui| {
+                            theme::section(ui, p, "设备");
+                            ui.add_space(10.0);
+                            ui.horizontal(|ui| {
+                                let refresh_w = 66.0;
+                                let combo_w = (ui.available_width() - refresh_w - 8.0).max(120.0);
+                                if self.scanning {
+                                    ui.label(
+                                        egui::RichText::new("扫描中...").size(13.0).color(p.text_weak),
+                                    );
+                                } else if self.devices.is_empty() {
+                                    ui.label(
+                                        egui::RichText::new("未发现设备，先用 USB 连上手机")
+                                            .size(13.0)
+                                            .color(p.text_weak),
+                                    );
+                                } else {
+                                    let selected = &self.devices[self.selected];
+                                    let kind = if selected.is_wireless() { "无线" } else { "USB" };
+                                    egui::ComboBox::from_id_salt("device")
+                                        .width(combo_w)
+                                        .selected_text(format!("{} ({})", selected.model, kind))
+                                        .show_ui(ui, |ui| {
+                                            for (i, d) in self.devices.iter().enumerate() {
+                                                let kind = if d.is_wireless() { "无线" } else { "USB" };
+                                                let text = format!(
+                                                    "{} ({}) [{}]",
+                                                    d.model, kind, d.serial
+                                                );
+                                                ui.selectable_value(&mut self.selected, i, text);
+                                            }
+                                        });
+                                }
+                                if theme::secondary(ui, p, "刷新", !self.scanning).clicked() {
+                                    self.scan_devices();
+                                }
+                            });
+
+                            if let Some(d) = self.devices.get(self.selected) {
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    let (kind, color) = if d.is_wireless() {
+                                        ("无线", p.accent)
+                                    } else {
+                                        ("USB", p.success)
+                                    };
+                                    theme::pill(ui, p, kind, color);
+                                    ui.label(
+                                        egui::RichText::new(&d.model).size(12.5).color(p.text),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(&d.serial)
+                                            .size(11.5)
+                                            .color(p.text_weak),
+                                    );
+                                });
                             }
                         });
-                }
-                if ui.button("刷新").clicked() {
-                    self.scan_devices();
-                }
-            });
 
-            ui.add_space(8.0);
+                        ui.add_space(10.0);
 
-            ui.horizontal(|ui| {
-                ui.label("分辨率:");
-                egui::ComboBox::from_id_salt("resolution")
-                    .selected_text(match self.resolution {
-                        0 => "720p (轻量)".to_string(),
-                        1 => "960p (推荐)".to_string(),
-                        2 => "1280p (高清)".to_string(),
-                        3 => "原生 (不缩放)".to_string(),
-                        _ => format!("自定义: {}", self.custom_size),
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.resolution, 0, "720p (轻量)");
-                        ui.selectable_value(&mut self.resolution, 1, "960p (推荐)");
-                        ui.selectable_value(&mut self.resolution, 2, "1280p (高清)");
-                        ui.selectable_value(&mut self.resolution, 3, "原生 (不缩放)");
-                        ui.selectable_value(&mut self.resolution, 4, "自定义");
+                        // ---------- Session ----------
+                        theme::card(ui, p, |ui| {
+                            theme::section(ui, p, "画面");
+                            ui.add_space(10.0);
+
+                            ui.label(
+                                egui::RichText::new("分辨率").size(12.0).color(p.text_weak),
+                            );
+                            ui.add_space(4.0);
+                            theme::segmented(
+                                ui,
+                                p,
+                                &mut self.resolution,
+                                &["720p", "960p", "1280p", "原生", "自定义"],
+                            );
+                            if self.resolution == 4 {
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("宽度").size(12.0).color(p.text_weak),
+                                    );
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.custom_size)
+                                            .hint_text("960")
+                                            .desired_width(80.0),
+                                    );
+                                });
+                            }
+
+                            ui.add_space(12.0);
+                            ui.label(egui::RichText::new("帧率").size(12.0).color(p.text_weak));
+                            ui.add_space(4.0);
+                            theme::segmented(ui, p, &mut self.fps, &["15", "30", "60", "原生"]);
+
+                            ui.add_space(14.0);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new("连接时保持亮屏")
+                                        .size(13.5)
+                                        .color(p.text),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        theme::toggle(ui, p, &mut self.keep_awake);
+                                    },
+                                );
+                            });
+                        });
+
+                        ui.add_space(10.0);
+
+                        // ---------- Wireless ----------
+                        theme::card(ui, p, |ui| {
+                            theme::section(ui, p, "无线连接");
+                            ui.add_space(10.0);
+                            theme::segmented(
+                                ui,
+                                p,
+                                &mut self.wireless_tab,
+                                &["USB 一键", "配对码", "手动"],
+                            );
+                            ui.add_space(12.0);
+
+                            match self.wireless_tab {
+                                0 => {
+                                    theme::caption(
+                                        ui,
+                                        p,
+                                        "插 USB 线执行一次，自动切到 5555 端口并连上",
+                                    );
+                                    ui.add_space(8.0);
+                                    ui.horizontal(|ui| {
+                                        if theme::tinted(
+                                            ui,
+                                            p,
+                                            "从 USB 开启无线",
+                                            !self.wireless_busy,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.enable_wireless();
+                                        }
+                                        if theme::secondary(ui, p, "断开", !self.wireless_busy)
+                                            .clicked()
+                                        {
+                                            self.disconnect_wireless();
+                                        }
+                                    });
+                                }
+                                1 => {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("配对地址")
+                                                .size(12.0)
+                                                .color(p.text_weak),
+                                        );
+                                        let width = (ui.available_width() - 70.0).max(120.0);
+                                        ui.add_enabled(
+                                            !self.wireless_busy,
+                                            egui::TextEdit::singleline(&mut self.pair_addr)
+                                                .hint_text("192.168.1.5:37371")
+                                                .desired_width(width),
+                                        );
+                                    });
+                                    ui.add_space(6.0);
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("配对码")
+                                                .size(12.0)
+                                                .color(p.text_weak),
+                                        );
+                                        ui.add_enabled(
+                                            !self.wireless_busy,
+                                            egui::TextEdit::singleline(&mut self.pair_code)
+                                                .hint_text("123456")
+                                                .desired_width(90.0),
+                                        );
+                                        if theme::tinted(ui, p, "配对", !self.wireless_busy)
+                                            .clicked()
+                                        {
+                                            self.pair_wireless();
+                                        }
+                                    });
+                                    ui.add_space(8.0);
+                                    theme::caption(
+                                        ui,
+                                        p,
+                                        "手机：开发者选项 → 无线调试 → 使用配对码配对设备",
+                                    );
+                                }
+                                _ => {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("地址")
+                                                .size(12.0)
+                                                .color(p.text_weak),
+                                        );
+                                        let width = (ui.available_width() - 52.0).max(120.0);
+                                        ui.add_enabled(
+                                            !self.wireless_busy,
+                                            egui::TextEdit::singleline(&mut self.wireless_addr)
+                                                .hint_text("192.168.1.5:5555")
+                                                .desired_width(width),
+                                        );
+                                    });
+                                    ui.add_space(8.0);
+                                    ui.horizontal(|ui| {
+                                        if theme::tinted(ui, p, "连接", !self.wireless_busy)
+                                            .clicked()
+                                        {
+                                            self.connect_wireless();
+                                        }
+                                        if theme::secondary(ui, p, "断开", !self.wireless_busy)
+                                            .clicked()
+                                        {
+                                            self.disconnect_wireless();
+                                        }
+                                    });
+                                    ui.add_space(8.0);
+                                    theme::caption(
+                                        ui,
+                                        p,
+                                        "手机与电脑须在同一 WiFi；配对端口与连接端口不同",
+                                    );
+                                }
+                            }
+                        });
+
+                        ui.add_space(12.0);
+
+                        // ---------- Actions ----------
+                        let running = self.child.is_some();
+                        ui.horizontal(|ui| {
+                            let stop_w = 92.0;
+                            let start_w = (ui.available_width() - stop_w - 8.0).max(120.0);
+                            let start = ui.add_sized(
+                                [start_w, 42.0],
+                                egui::Button::new(
+                                    egui::RichText::new("启动投屏")
+                                        .size(15.0)
+                                        .strong()
+                                        .color(egui::Color32::WHITE),
+                                )
+                                .fill(p.accent)
+                                .corner_radius(egui::CornerRadius::same(10)),
+                            );
+                            if start.clicked() {
+                                self.launch();
+                            }
+                            let stop = ui.add_sized(
+                                [stop_w, 42.0],
+                                egui::Button::new(
+                                    egui::RichText::new("停止").size(14.0).color(p.text),
+                                )
+                                .fill(p.control)
+                                .corner_radius(egui::CornerRadius::same(10)),
+                            );
+                            if stop.clicked() && running {
+                                self.stop_scrcpy();
+                            }
+                        });
+
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            theme::pill(
+                                ui,
+                                p,
+                                if running { "投屏中" } else { "已停止" },
+                                if running { p.success } else { p.text_weak },
+                            );
+                            ui.label(
+                                egui::RichText::new(&self.status)
+                                    .size(11.5)
+                                    .color(p.text_weak),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let label =
+                                        if self.show_log { "收起日志" } else { "运行日志" };
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new(label)
+                                                    .size(11.5)
+                                                    .color(p.text_weak),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.show_log = !self.show_log;
+                                        if self.show_log {
+                                            self.scroll_to_log = true;
+                                        }
+                                    }
+                                    if self.show_log
+                                        && ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new("清空")
+                                                        .size(11.5)
+                                                        .color(p.text_weak),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .clicked()
+                                    {
+                                        self.logs.clear();
+                                    }
+                                },
+                            );
+                        });
+
+                        if self.show_log {
+                            ui.add_space(8.0);
+                            let log_frame = egui::Frame::new()
+                                .fill(p.control)
+                                .corner_radius(egui::CornerRadius::same(8))
+                                .inner_margin(egui::Margin::same(10))
+                                .show(ui, |ui| {
+                                    egui::ScrollArea::vertical()
+                                        .max_height(140.0)
+                                        .stick_to_bottom(true)
+                                        .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
+                                            if self.logs.is_empty() {
+                                                ui.label(
+                                                    egui::RichText::new("暂无输出")
+                                                        .size(11.0)
+                                                        .color(p.text_weak),
+                                                );
+                                            }
+                                            for line in &self.logs {
+                                                ui.label(
+                                                    egui::RichText::new(line)
+                                                        .monospace()
+                                                        .size(11.0)
+                                                        .color(p.text_weak),
+                                                );
+                                            }
+                                        });
+                                });
+                            if self.scroll_to_log {
+                                ui.scroll_to_rect(
+                                    log_frame.response.rect,
+                                    Some(egui::Align::BOTTOM),
+                                );
+                                self.scroll_to_log = false;
+                            }
+                        }
+
+                        ui.add_space(8.0);
                     });
-                if self.resolution == 4 {
-                    ui.text_edit_singleline(&mut self.custom_size);
-                }
             });
-
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label("帧率:");
-                egui::ComboBox::from_id_salt("fps")
-                    .selected_text(match self.fps {
-                        0 => "15 fps (省电)",
-                        1 => "30 fps (推荐)",
-                        2 => "60 fps (高流畅)",
-                        _ => "原生 (不限)",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.fps, 0, "15 fps (省电)");
-                        ui.selectable_value(&mut self.fps, 1, "30 fps (推荐)");
-                        ui.selectable_value(&mut self.fps, 2, "60 fps (高流畅)");
-                        ui.selectable_value(&mut self.fps, 3, "原生 (不限)");
-                    });
-            });
-
-            ui.add_space(6.0);
-            ui.checkbox(&mut self.keep_awake, "连接时保持亮屏");
-
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                if ui.button("启动投屏").clicked() {
-                    self.launch();
-                }
-                let stop = ui.button("停止");
-                if stop.clicked() && self.child.is_some() {
-                    self.stop_scrcpy();
-                }
-            });
-
-            ui.add_space(12.0);
-            ui.separator();
-            ui.label(&self.status);
-
-            if !self.devices.is_empty() {
-                ui.add_space(4.0);
-                ui.label(format!(
-                    "当前选择: {} ({})",
-                    self.devices[self.selected].model, self.devices[self.selected].serial
-                ));
-            }
-
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.label("运行输出:");
-                if ui.small_button("清空").clicked() {
-                    self.logs.clear();
-                }
-            });
-            egui::ScrollArea::vertical()
-                .max_height(150.0)
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    for line in &self.logs {
-                        ui.monospace(line);
-                    }
-                });
-        });
 
         ctx.request_repaint_after(Duration::from_millis(500));
     }
@@ -462,7 +1035,8 @@ fn main() -> eframe::Result<()> {
     }
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([520.0, 500.0])
+        .with_inner_size([600.0, 800.0])
+        .with_min_inner_size([540.0, 680.0])
         .with_resizable(true);
     if let Some(icon) = app_icon() {
         viewport = viewport.with_icon(icon);

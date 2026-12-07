@@ -1,2 +1,15 @@
-e9fb0c5479a05367b72a34cf0e19cf3cdc4ffd91dc0ea2ba3194933d203d029b *ScrcpyLauncher-1.0.0-setup.exe
-f25750af302c725cde3fb8c8c7122c6003853e0325988d373fd07cd8da014e13 *ScrcpyLauncher-1.0.0-arm64.dmg
+Scrcpy Launcher 1.1.0 checksums
+==============================
+
+Windows (1.1.0, Apple-style UI + wireless + pairing code):
+  13d77c0cd90f4eb4c186bf3e51c94a147a3d7b2f0384be9735d8dbf1bb2782d1  ScrcpyLauncher-1.1.0-setup.exe
+
+macOS Apple Silicon (1.1.0, Apple-style UI + wireless + pairing code):
+  cf515be1ada9f6db1f1969d21c7d908c2bea1dee941f8daa726a966f7a47a392  ScrcpyLauncher-1.1.0-arm64.dmg
+
+Linux x86-64 (1.1.0, Apple-style UI + wireless + pairing code):
+  b2fe5b02f9c96ef580961b2c9d2ed17fe1c980a43e088e7f2932108303a52c20  scrcpy-launcher_1.1.0_amd64.deb
+
+Legacy (v1.0.0, no wireless):
+  e9fb0c5479a05367b72a34cf0e19cf3cdc4ffd91dc0ea2ba3194933d203d029b  ScrcpyLauncher-1.0.0-setup.exe
+  f25750af302c725cde3fb8c8c7122c6003853e0325988d373fd07cd8da014e13  ScrcpyLauncher-1.0.0-arm64.dmg
