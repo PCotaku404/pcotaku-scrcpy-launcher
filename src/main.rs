@@ -481,10 +481,36 @@ impl LauncherApp {
         });
     }
 
+    /// One `adb pair` attempt. The `stale` flag marks errors that usually
+    /// mean the local adb server is in a bad state and worth restarting.
+    fn adb_pair_once(adb: &std::path::Path, addr: &str, code: &str) -> Result<String, (String, bool)> {
+        match hidden_command(adb).args(["pair", addr, code]).output() {
+            Ok(out) => {
+                let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let combined = format!("{} {}", stdout, stderr).trim().to_string();
+                let lower = combined.to_lowercase();
+                if lower.contains("successfully paired") || lower.contains("paired to") {
+                    Ok(combined)
+                } else {
+                    let stale = lower.contains("protocol fault")
+                        || lower.contains("couldn't read status")
+                        || lower.contains("undefined error")
+                        || lower.contains("connection refused");
+                    Err((
+                        format!("配对失败: {}", if combined.is_empty() { "未知错误" } else { &combined }),
+                        stale,
+                    ))
+                }
+            }
+            Err(e) => Err((format!("pair 执行失败: {}", e), false)),
+        }
+    }
+
     /// Android 11+ wireless debugging: `adb pair IP:pair_port CODE`.
-    /// Pairing and connecting are two separate steps: the phone shows a
-    /// pairing port for this dialog and a different connection port on the
-    /// main "Wireless debugging" screen, so we only pre-fill the IP here.
+    /// A stale adb server can produce a protocol fault even with correct
+    /// input; in that case restart the server and retry once. After pairing,
+    /// adb discovers the device over mDNS, so no manual connect is needed.
     fn pair_wireless(&mut self) {
         if self.wireless_busy {
             return;
@@ -503,29 +529,32 @@ impl LauncherApp {
         self.status = format!("正在配对 {}...", addr);
         self.logs.push(format!(">>> adb pair {} {}", addr, code));
         let tx = self.tx.clone();
+        let addr_for_log = addr.clone();
         thread::spawn(move || {
             let adb = runtime_binary(ADB_BIN);
-            let result = match hidden_command(&adb).args(["pair", &addr, &code]).output() {
-                Ok(out) => {
-                    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                    let combined = format!("{} {}", stdout, stderr).trim().to_string();
-                    let lower = combined.to_lowercase();
-                    if lower.contains("successfully paired") || lower.contains("paired to") {
-                        Ok(combined)
-                    } else {
-                        Err(format!("配对失败: {}", if combined.is_empty() { "未知错误" } else { &combined }))
-                    }
+            let mut result = Self::adb_pair_once(&adb, &addr, &code);
+            let need_retry = matches!(&result, Err((_, stale)) if *stale);
+            if need_retry {
+                tx.send(AppMsg::Log("配对握手失败，正在重启 adb server 后重试...".to_owned()))
+                    .ok();
+                let _ = hidden_command(&adb).arg("kill-server").output();
+                result = Self::adb_pair_once(&adb, &addr, &code);
+                if result.is_ok() {
+                    tx.send(AppMsg::Log(">>> adb kill-server (自动重试)".to_owned()))
+                        .ok();
                 }
-                Err(e) => Err(format!("pair 执行失败: {}", e)),
-            };
+            }
             let msg = match result {
                 Ok(detail) => {
-                    let ip = addr.rsplit_once(':').map(|p| p.0).unwrap_or(&addr).to_string();
-                    let msg = format!("配对成功（{}）。请在手机「无线调试」主界面查看 IP 地址和端口，再填入手动连接", detail);
+                    let ip = addr_for_log
+                        .rsplit_once(':')
+                        .map(|p| p.0)
+                        .unwrap_or(&addr_for_log)
+                        .to_string();
+                    let msg = format!("配对成功（{}）。正在发现设备...", detail);
                     AppMsg::Paired(msg, ip)
                 }
-                Err(e) => AppMsg::Error(e),
+                Err((e, _)) => AppMsg::Error(e),
             };
             let _ = tx.send(msg);
         });
@@ -595,12 +624,13 @@ impl eframe::App for LauncherApp {
                     self.status = msg.clone();
                     self.logs.push(format!(">>> {}", msg));
                     self.wireless_busy = false;
-                    // Prefill the IP; the user still needs the connection port,
-                    // which the phone shows separately from the pairing port.
+                    // Android 11+ pairing registers the device with the adb
+                    // server, which then discovers it over mDNS. No manual
+                    // connect is needed - just refresh the device list.
                     if self.wireless_addr.trim().is_empty() {
-                        self.wireless_addr = format!("{}:", ip);
+                        self.wireless_addr = ip.clone();
                     }
-                    self.wireless_tab = 2;
+                    self.scan_devices();
                 }
                 AppMsg::Log(line) => {
                     self.logs.push(line);
@@ -840,7 +870,7 @@ impl eframe::App for LauncherApp {
                                     theme::caption(
                                         ui,
                                         p,
-                                        "手机：开发者选项 → 无线调试 → 使用配对码配对设备",
+                                        "手机：开发者选项 → 无线调试 → 使用配对码配对设备；配对码有时效，请尽快点配对",
                                     );
                                 }
                                 _ => {

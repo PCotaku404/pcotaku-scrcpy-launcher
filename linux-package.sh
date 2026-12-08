@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BIN="${1:-$HOME/.cache/scrcpy-gui-target/release/scrcpy-gui}"
-VERSION="1.1.0"
+VERSION="1.1.1"
 
 if [ ! -x "$BIN" ]; then
     echo "找不到可执行文件: $BIN"
@@ -15,7 +15,7 @@ if [ ! -x "$BIN" ]; then
 fi
 
 ARCH="$(dpkg --print-architecture)"
-STAGE="$ROOT/.workbuddy/tmp/deb-stage"
+STAGE="$HOME/.cache/scrcpy-launcher-deb-stage"
 OUT="$ROOT/installer-output"
 mkdir -p "$OUT"
 
