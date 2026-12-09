@@ -53,7 +53,8 @@ Windows 安装包的语言列表加入日语与韩语，向导可按 简体中�
 - Windows 安装包与 macOS App 内此前缺项目自身的 MIT LICENSE，现在一并放入 `licenses/`（Windows）与 `Contents/Resources/`（macOS）
 - 第三方声明里的 FFmpeg 库版本写错了一处：`libswresample` 实际是 7.1.102，此前误写 9.0.2（9.0.2 是 FFmpeg 发行版本号）
 
-因此下方三个资产的 SHA256 与首批 1.1.3 不同，以 `SHA256SUMS.txt` 为准。
+包内的 `LICENSE` 也换成了与仓库逐字一致的 MIT 原文（首批包里多了一段附注，会让 GitHub 把仓库识别成
+“Other” 许可证）。因此下方三个资产的 SHA256 与首批 1.1.3 不同，以 `SHA256SUMS.txt` 为准。
 
 ## 校验值
 
