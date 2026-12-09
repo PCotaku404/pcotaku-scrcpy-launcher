@@ -10,7 +10,7 @@ their respective licenses.
    Copyright (C) Genymobile SAS and contributors
    License: Apache License 2.0
    Source: https://github.com/Genymobile/scrcpy
-   Full license text: see LICENSE-scrcpy.txt in this directory.
+   Full license text: see scrcpy-Apache-2.0.txt in this directory.
 
 2. Android Debug Bridge (adb) 37.0.1-15733141
    Copyright (C) Google LLC and the Android Open Source Project
@@ -23,8 +23,8 @@ their respective licenses.
    License: zlib License
    Source: https://github.com/libsdl-org/SDL
 
-4. FFmpeg libraries (libavcodec 63.1.102, libavformat 63.1.102,
-   libavutil 61.1.102, libswresample 9.0.2)
+4. FFmpeg 9.0.2 (libavcodec 63.1.102, libavformat 63.1.102,
+   libavutil 61.1.102, libswresample 7.1.102)
    Copyright (C) 2000-2026 the FFmpeg developers
    License: GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later)
    Source: https://ffmpeg.org/
@@ -42,14 +42,14 @@ their respective licenses.
    Copyright (C) 2014-2026 Google LLC and the Noto project contributors
    License: SIL Open Font License 1.1
    Source: https://github.com/notofonts/noto-cjk
-   Full license text: see LICENSE-OFL.txt in this directory.
-   Note: Embedded in the application binary for Chinese text rendering.
+   Full license text: see noto-sans-sc-OFL-1.1.txt in this directory.
+   Note: Embedded in the application binary for Chinese and Japanese text rendering.
 
 7. Nanum Gothic (Regular)
    Copyright (C) 2010 NHN Corporation
    License: SIL Open Font License 1.1
    Source: https://github.com/google/fonts/tree/main/ofl/nanumgothic
-   Full license text: see LICENSE-NANUM.txt in this directory.
+   Full license text: see nanum-gothic-OFL-1.1.txt in this directory.
    Note: Embedded in the application binary for Korean text rendering.
 
 8. egui / eframe 0.32.3 (compiled into the launcher)
@@ -64,13 +64,14 @@ their respective licenses.
 
 
 License texts included in this installation:
-   LICENSE-scrcpy.txt   - Apache License 2.0 (scrcpy and adb)
-   LICENSE-OFL.txt      - SIL Open Font License 1.1 (Noto Sans SC)
-   LICENSE-NANUM.txt    - SIL Open Font License 1.1 (Nanum Gothic)
-   THIRD_PARTY_NOTICES.txt - this file
+   LICENSE-MIT.txt            - MIT License (Scrcpy Launcher itself)
+   scrcpy-Apache-2.0.txt      - Apache License 2.0 (scrcpy and adb)
+   noto-sans-sc-OFL-1.1.txt   - SIL Open Font License 1.1 (Noto Sans SC)
+   nanum-gothic-OFL-1.1.txt   - SIL Open Font License 1.1 (Nanum Gothic)
+   THIRD_PARTY_NOTICES.txt    - this file
 
 For SDL (zlib license) and FFmpeg/libusb (LGPL-2.1+), the license terms are
 available at the project URLs listed above. The binary DLLs are unmodified.
 
 
-Last updated: 2026-11-28
+Last updated: 2026-12-09

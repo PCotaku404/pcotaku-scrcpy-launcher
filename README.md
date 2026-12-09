@@ -100,4 +100,4 @@ Linux 版运行依赖系统 `adb` 与 `scrcpy`：`sudo apt install -y adb scrcpy
 - **Nanum Gothic** — NHN Corporation，SIL OFL 1.1（韩文回退字体）
 - **egui / eframe 0.32** — Emil Ernerfeldt，MIT OR Apache-2.0
 
-完整署名见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)，许可证全文在 `licenses/` 目录。安装包和 DMG 内也包含这些文件。
+完整署名见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)，第三方许可证全文在 [third-party-licenses/](third-party-licenses/) 目录。安装后的程序把副本放在 `licenses/` 目录里（Windows: 安装目录、macOS: `.app/Contents/Resources`、Linux: `/usr/share/doc/scrcpy-launcher`）。

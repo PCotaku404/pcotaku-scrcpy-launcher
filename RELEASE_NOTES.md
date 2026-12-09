@@ -45,6 +45,16 @@ Windows 安装包的语言列表加入日语与韩语，向导可按 简体中�
 - 在 WSLg 里运行 Linux 版时，若默认 Wayland 启动失败，用
   `env -u WAYLAND_DISPLAY DISPLAY=:0 LIBGL_ALWAYS_SOFTWARE=1 scrcpy-launcher` 强制 X11 + 软件渲染
 
+## 打包修正（同一版本内重打）
+
+首次发布的 1.1.3 包在许可文件上有三处不严谨，已重新打包替换，版本号不变：
+
+- Debian 包此前完全没有附带许可文本，现在 `/usr/share/doc/scrcpy-launcher/` 内含 MIT、Apache-2.0（scrcpy/adb）与两份 OFL（Noto Sans SC、Nanum Gothic）
+- Windows 安装包与 macOS App 内此前缺项目自身的 MIT LICENSE，现在一并放入 `licenses/`（Windows）与 `Contents/Resources/`（macOS）
+- 第三方声明里的 FFmpeg 库版本写错了一处：`libswresample` 实际是 7.1.102，此前误写 9.0.2（9.0.2 是 FFmpeg 发行版本号）
+
+因此下方三个资产的 SHA256 与首批 1.1.3 不同，以 `SHA256SUMS.txt` 为准。
+
 ## 校验值
 
 见同目录 `SHA256SUMS.txt`。

@@ -26,7 +26,7 @@ WizardStyle=modern
 PrivilegesRequired=lowest
 ArchitecturesInstallIn64BitMode=x64
 DisableProgramGroupPage=yes
-LicenseFile={#MyGuiData}\LICENSE-scrcpy.txt
+LicenseFile={#MyGuiData}\third-party-licenses\scrcpy-Apache-2.0.txt
 InfoBeforeFile={#MyGuiData}\THIRD_PARTY_NOTICES.txt
 SetupIconFile={#MyAppData}\assets\logo.ico
 
@@ -54,9 +54,10 @@ Source: "{#MyScrcpyData}\*"; DestDir: "{app}\scrcpy-win64-v5.0.1"; Flags: ignore
 
 ; Legal notices
 Source: "{#MyGuiData}\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
-Source: "{#MyGuiData}\LICENSE-scrcpy.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
-Source: "{#MyGuiData}\LICENSE-OFL.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
-Source: "{#MyGuiData}\LICENSE-NANUM.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#MyGuiData}\LICENSE"; DestDir: "{app}\licenses"; DestName: "LICENSE-MIT.txt"; Flags: ignoreversion
+Source: "{#MyGuiData}\third-party-licenses\scrcpy-Apache-2.0.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#MyGuiData}\third-party-licenses\noto-sans-sc-OFL-1.1.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#MyGuiData}\third-party-licenses\nanum-gothic-OFL-1.1.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\logo.ico"

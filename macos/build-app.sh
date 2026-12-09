@@ -25,8 +25,10 @@ cp "$EXE" "$CONTENTS/MacOS/ScrcpyLauncher"
 cp -R "$RUNTIME"/. "$CONTENTS/Resources/scrcpy/"
 cp "$ROOT/assets/logo.icns" "$CONTENTS/Resources/AppIcon.icns"
 cp "$ROOT/macos/Info.plist" "$CONTENTS/Info.plist"
-for f in THIRD_PARTY_NOTICES.txt LICENSE-scrcpy.txt LICENSE-OFL.txt LICENSE-NANUM.txt; do
-    cp "$ROOT/scrcpy-gui/$f" "$CONTENTS/Resources/"
+cp "$ROOT/scrcpy-gui/LICENSE" "$CONTENTS/Resources/LICENSE-MIT.txt"
+cp "$ROOT/scrcpy-gui/THIRD_PARTY_NOTICES.txt" "$CONTENTS/Resources/"
+for f in scrcpy-Apache-2.0.txt noto-sans-sc-OFL-1.1.txt nanum-gothic-OFL-1.1.txt; do
+    cp "$ROOT/scrcpy-gui/third-party-licenses/$f" "$CONTENTS/Resources/"
 done
 chmod +x "$CONTENTS/MacOS/ScrcpyLauncher"
 chmod +x "$CONTENTS/Resources/scrcpy/adb"

@@ -30,6 +30,17 @@ install -m 0755 "$BIN" "$STAGE/usr/bin/scrcpy-launcher"
 install -m 0644 "$ROOT/linux/scrcpy-launcher.desktop" "$STAGE/usr/share/applications/scrcpy-launcher.desktop"
 install -m 0644 "$ROOT/assets/256.png" "$STAGE/usr/share/icons/hicolor/256x256/apps/scrcpy-launcher.png"
 
+# License texts: MIT for this program, Apache-2.0 for scrcpy/adb,
+# OFL for the embedded Noto Sans SC and Nanum Gothic fonts.
+install -m 0644 "$ROOT/scrcpy-gui/LICENSE" \
+    "$STAGE/usr/share/doc/scrcpy-launcher/LICENSE-MIT.txt"
+install -m 0644 "$ROOT/scrcpy-gui/THIRD_PARTY_NOTICES.txt" \
+    "$STAGE/usr/share/doc/scrcpy-launcher/THIRD_PARTY_NOTICES.txt"
+for f in scrcpy-Apache-2.0.txt noto-sans-sc-OFL-1.1.txt nanum-gothic-OFL-1.1.txt; do
+    install -m 0644 "$ROOT/scrcpy-gui/third-party-licenses/$f" \
+        "$STAGE/usr/share/doc/scrcpy-launcher/$f"
+done
+
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: scrcpy-launcher
 Version: $VERSION
