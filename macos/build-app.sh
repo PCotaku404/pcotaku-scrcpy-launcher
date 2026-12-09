@@ -25,7 +25,7 @@ cp "$EXE" "$CONTENTS/MacOS/ScrcpyLauncher"
 cp -R "$RUNTIME"/. "$CONTENTS/Resources/scrcpy/"
 cp "$ROOT/assets/logo.icns" "$CONTENTS/Resources/AppIcon.icns"
 cp "$ROOT/macos/Info.plist" "$CONTENTS/Info.plist"
-for f in THIRD_PARTY_NOTICES.txt LICENSE-scrcpy.txt LICENSE-OFL.txt; do
+for f in THIRD_PARTY_NOTICES.txt LICENSE-scrcpy.txt LICENSE-OFL.txt LICENSE-NANUM.txt; do
     cp "$ROOT/scrcpy-gui/$f" "$CONTENTS/Resources/"
 done
 chmod +x "$CONTENTS/MacOS/ScrcpyLauncher"
@@ -40,9 +40,9 @@ xattr -dr com.apple.quarantine "$CONTENTS/Resources/scrcpy" 2>/dev/null || true
 echo "[5/5] 生成 DMG"
 mkdir -p "$ROOT/installer-output"
 hdiutil create -volname "Scrcpy Launcher" -srcfolder "$APP" -ov \
-    -format UDZO "$ROOT/installer-output/ScrcpyLauncher-1.1.2-arm64.dmg"
+    -format UDZO "$ROOT/installer-output/ScrcpyLauncher-1.1.3-arm64.dmg"
 
 echo ""
 echo "完成:"
 echo "  App: $APP"
-echo "  DMG: $ROOT/installer-output/ScrcpyLauncher-1.1.2-arm64.dmg"
+echo "  DMG: $ROOT/installer-output/ScrcpyLauncher-1.1.3-arm64.dmg"

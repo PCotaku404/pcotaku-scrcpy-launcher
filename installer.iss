@@ -2,7 +2,7 @@
 ; Installs per-user (no admin rights required).
 
 #define MyAppName "Scrcpy Launcher"
-#define MyAppVersion "1.1.2"
+#define MyAppVersion "1.1.3"
 #define MyAppPublisher "Scrcpy Launcher contributors"
 #define MyAppExeName "ScrcpyLauncher.exe"
 #define MyAppData "E:\pcotaku-scrcpy-launcher"
@@ -36,6 +36,8 @@ SetupIconFile={#MyAppData}\assets\logo.ico
 ; Keeping English as a fallback for non-Chinese systems.
 Name: "chinesesimplified"; MessagesFile: "{#MyGuiData}\ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "japanese"; MessagesFile: "{#MyGuiData}\Japanese.isl"
+Name: "korean"; MessagesFile: "{#MyGuiData}\Korean.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
@@ -54,6 +56,7 @@ Source: "{#MyScrcpyData}\*"; DestDir: "{app}\scrcpy-win64-v5.0.1"; Flags: ignore
 Source: "{#MyGuiData}\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "{#MyGuiData}\LICENSE-scrcpy.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "{#MyGuiData}\LICENSE-OFL.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#MyGuiData}\LICENSE-NANUM.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\logo.ico"

@@ -1,3 +1,4 @@
+mod i18n;
 mod theme;
 
 use eframe::egui;
@@ -124,13 +125,14 @@ impl Device {
     }
 
     /// Short label for the UI.
-    fn kind(&self) -> &'static str {
+    fn kind(&self, lang: i18n::Lang) -> &'static str {
+        use i18n::K;
         if self.is_emulator() {
-            "模拟器"
+            i18n::t(lang, K::KindEmulator)
         } else if self.is_wireless() {
-            "无线"
+            i18n::t(lang, K::KindWireless)
         } else {
-            "USB"
+            i18n::t(lang, K::KindUsb)
         }
     }
 }
@@ -202,6 +204,9 @@ struct LauncherApp {
     show_log: bool,
     scroll_to_log: bool,
     show_about: bool,
+    lang: i18n::Lang,
+    /// Window title is re-applied only when the language changes.
+    title_lang: Option<i18n::Lang>,
 }
 
 fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -216,31 +221,37 @@ fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     cmd
 }
 
-fn install_chinese_font(ctx: &egui::Context) {
+/// Noto Sans SC covers Chinese and Japanese kana but has no Hangul, so a
+/// Korean face is registered behind it as the fallback for that script.
+fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
         "noto".to_owned(),
         egui::FontData::from_owned(include_bytes!("../assets/NotoSansSC-VF.ttf").to_vec()).into(),
     );
+    fonts.font_data.insert(
+        "nanum".to_owned(),
+        egui::FontData::from_owned(include_bytes!("../assets/NanumGothic-Regular.ttf").to_vec())
+            .into(),
+    );
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .insert(0, "noto".to_owned());
+        let list = fonts.families.entry(family).or_default();
+        list.insert(0, "noto".to_owned());
+        list.insert(1, "nanum".to_owned());
     }
     ctx.set_fonts(fonts);
 }
 
 impl LauncherApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        install_chinese_font(&cc.egui_ctx);
+        install_fonts(&cc.egui_ctx);
         let dark = match std::env::var("SCRCPY_GUI_THEME").ok().as_deref() {
             Some("dark") => true,
             Some("light") => false,
             _ => cc.egui_ctx.style().visuals.dark_mode,
         };
         theme::apply(&cc.egui_ctx, dark);
+        let lang = i18n::load_lang().unwrap_or_else(i18n::system_lang);
         let (tx, rx) = mpsc::channel();
         let mut app = Self {
             devices: Vec::new(),
@@ -252,7 +263,7 @@ impl LauncherApp {
             custom_size: "960".to_owned(),
             fps: 1,
             keep_awake: true,
-            status: "准备就绪".to_owned(),
+            status: i18n::t(lang, i18n::K::Ready).to_owned(),
             logs: Vec::new(),
             child: None,
             wireless_addr: String::new(),
@@ -264,6 +275,8 @@ impl LauncherApp {
             show_log: false,
             scroll_to_log: false,
             show_about: false,
+            lang,
+            title_lang: None,
         };
         app.scan_devices();
         app
@@ -274,7 +287,8 @@ impl LauncherApp {
             return;
         }
         self.scanning = true;
-        self.status = "正在扫描设备...".to_owned();
+        self.status = i18n::t(self.lang, i18n::K::Scanning).to_owned();
+        let lang = self.lang;
         let tx = self.tx.clone();
         thread::spawn(move || {
             let adb = runtime_binary(ADB_BIN);
@@ -297,14 +311,14 @@ impl LauncherApp {
                             .iter()
                             .find_map(|p| p.strip_prefix("model:"))
                             .map(|s| s.replace('_', " "))
-                            .unwrap_or_else(|| format!("设备 {}", serial));
+                            .unwrap_or_else(|| i18n::tf(lang, i18n::K::DeviceFallback, &[&serial]));
                         devices.push(Device { serial, model, state });
                     }
                     // USB phones first, then wireless, then emulators.
                     devices.sort_by_key(|d| (!d.is_usb(), d.is_emulator()));
                     AppMsg::Devices(devices)
                 }
-                Err(e) => AppMsg::Error(format!("adb 执行失败: {}", e)),
+                Err(e) => AppMsg::Error(i18n::tf(lang, i18n::K::ErrAdb, &[&e.to_string()])),
             };
             let _ = tx.send(result);
         });
@@ -312,12 +326,16 @@ impl LauncherApp {
 
     fn launch(&mut self) {
         if self.devices.is_empty() {
-            self.status = "没有可用设备".to_owned();
+            self.status = i18n::t(self.lang, i18n::K::NoDevices).to_owned();
             return;
         }
         let device = &self.devices[self.selected];
         if device.state != "device" {
-            self.status = format!("设备 {} 状态为 {}，无法连接", device.serial, device.state);
+            self.status = i18n::tf(
+                self.lang,
+                i18n::K::DevUnusable,
+                &[&device.serial, &device.state],
+            );
             return;
         }
 
@@ -350,13 +368,23 @@ impl LauncherApp {
 
         let serial = device.serial.clone();
         let tx = self.tx.clone();
-        self.status = format!(
-            "已启动: {} (分辨率 {}, {})",
-            device.model,
-            if size == "0" { "原生" } else { &size },
-            if self.keep_awake { "保持亮屏" } else { "不保持亮屏" }
+        let lang = self.lang;
+        let size_label = if size == "0" {
+            i18n::t(lang, i18n::K::Native)
+        } else {
+            size.as_str()
+        };
+        let awake = i18n::t(
+            lang,
+            if self.keep_awake {
+                i18n::K::KeepAwakeOn
+            } else {
+                i18n::K::KeepAwakeOff
+            },
         );
-        self.logs.push(format!(">>> 启动 scrcpy: {}", args.join(" ")));
+        self.status = i18n::tf(lang, i18n::K::Started, &[&device.model, size_label, awake]);
+        self.logs
+            .push(i18n::tf(lang, i18n::K::LogLaunch, &[&args.join(" ")]));
 
         thread::spawn(move || {
             let adb = runtime_binary(ADB_BIN);
@@ -404,8 +432,10 @@ impl LauncherApp {
                 self.child = Some(child);
             }
             Err(e) => {
-                self.status = format!("启动失败: {}", e);
-                self.logs.push(format!("!!! 启动失败: {}", e));
+                let err = e.to_string();
+                self.status = i18n::tf(self.lang, i18n::K::LaunchFailed, &[&err]);
+                let log = i18n::tf(self.lang, i18n::K::LogLaunchFailed, &[&err]);
+                self.logs.push(log);
             }
         }
     }
@@ -415,8 +445,9 @@ impl LauncherApp {
             let _ = child.kill();
             let _ = child.wait();
         }
-        self.status = "已停止 scrcpy".to_owned();
-        self.logs.push(">>> 已停止 scrcpy".to_owned());
+        self.status = i18n::t(self.lang, i18n::K::StoppedStatus).to_owned();
+        self.logs
+            .push(i18n::t(self.lang, i18n::K::LogStopped).to_owned());
     }
 
     /// Enable wireless ADB on the selected USB device: tcpip 5555 -> read IP -> connect.
@@ -425,7 +456,7 @@ impl LauncherApp {
             return;
         }
         if self.devices.is_empty() {
-            self.status = "没有可用设备，请先用 USB 连接手机".to_owned();
+            self.status = i18n::t(self.lang, i18n::K::NoUsb).to_owned();
             return;
         }
         // Prefer the selected row, but fall back to any usable USB device: the
@@ -446,12 +477,10 @@ impl LauncherApp {
                     // Tell "cable unplugged" apart from "plugged but not ready"
                     // (e.g. the on-phone USB-debugging prompt was not accepted).
                     if let Some(d) = self.devices.iter().find(|d| d.is_usb()) {
-                        self.status = format!(
-                            "USB 设备状态为 {}，请在手机上点「允许 USB 调试」后重试",
-                            d.state
-                        );
+                        self.status =
+                            i18n::tf(self.lang, i18n::K::UsbNotReady, &[&d.state]);
                     } else {
-                        self.status = "没有通过 USB 连接的设备，请先插好数据线再点".to_owned();
+                        self.status = i18n::t(self.lang, i18n::K::NoCable).to_owned();
                     }
                     return;
                 }
@@ -461,8 +490,9 @@ impl LauncherApp {
         let serial = device.serial.clone();
         let model = device.model.clone();
         self.wireless_busy = true;
-        self.status = format!("正在为 {} 开启无线...", model);
-        self.logs.push(format!(">>> 开启无线: {} (tcpip 5555)", serial));
+        let lang = self.lang;
+        self.status = i18n::tf(lang, i18n::K::Enabling, &[&model]);
+        self.logs.push(i18n::tf(lang, i18n::K::LogEnable, &[&serial]));
         let tx = self.tx.clone();
 
         thread::spawn(move || {
@@ -472,17 +502,22 @@ impl LauncherApp {
                 // TCP mode and the USB serial becomes unusable for a moment
                 // ("error: closed"), so reading afterwards reliably fails.
                 let ip = device_wlan_ip(&adb, &serial)
-                    .ok_or_else(|| "读取设备 WLAN IP 失败，请确认手机已连接 WiFi".to_string())?;
+                    .ok_or_else(|| i18n::t(lang, i18n::K::WlanIpFailed).to_string())?;
                 let target = format!("{}:5555", ip);
 
                 // Switch device to TCP/IP mode on port 5555
                 let out = hidden_command(&adb)
                     .args(["-s", &serial, "tcpip", "5555"])
                     .output()
-                    .map_err(|e| format!("tcpip 执行失败: {}", e))?;
+                    .map_err(|e| i18n::tf(lang, i18n::K::TcpipExecFailed, &[&e.to_string()]))?;
                 if !out.status.success() {
                     let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                    return Err(format!("tcpip 失败: {}", if err.is_empty() { "未知错误" } else { &err }));
+                    let detail = if err.is_empty() {
+                        i18n::t(lang, i18n::K::Unknown)
+                    } else {
+                        err.as_str()
+                    };
+                    return Err(i18n::tf(lang, i18n::K::TcpipFailed, &[detail]));
                 }
 
                 // adbd restarts in TCP mode asynchronously; the restart takes
@@ -493,16 +528,16 @@ impl LauncherApp {
                     let out = hidden_command(&adb)
                         .args(["connect", &target])
                         .output()
-                        .map_err(|e| format!("connect 执行失败: {}", e))?;
+                        .map_err(|e| i18n::tf(lang, i18n::K::ConnectExecFailed, &[&e.to_string()]))?;
                     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
                     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
                     let combined = format!("{} {}", text, stderr).trim().to_string();
                     if combined.contains("connected to") || combined.contains("already connected") {
-                        return Ok(format!("无线已开启: {} ({})", target, combined));
+                        return Ok(i18n::tf(lang, i18n::K::WirelessOn, &[&target, &combined]));
                     }
                     last = combined;
                 }
-                Err(format!("连接 {} 未成功（已重试 4 次）: {}", target, last))
+                Err(i18n::tf(lang, i18n::K::ConnectRetried, &[&target, &last]))
             })();
             let _ = tx.send(match result {
                 Ok(msg) => AppMsg::WirelessResult(msg),
@@ -518,20 +553,19 @@ impl LauncherApp {
         }
         let addr = self.wireless_addr.trim().to_string();
         if addr.is_empty() {
-            self.status = "请输入设备 IP 和端口，例如 192.168.1.5:37541".to_owned();
+            self.status = i18n::t(self.lang, i18n::K::EnterIpPort).to_owned();
             return;
         }
         // Android 11+ wireless debugging listens on a random port, not 5555.
         // Silently appending a default port would fail for every modern phone
         // and look like a broken feature, so ask for the full address instead.
         if !addr.contains(':') {
-            self.status =
-                "请连同端口一起填写：把手机「无线调试」页的「IP 地址和端口」整行照抄进来"
-                    .to_owned();
+            self.status = i18n::t(self.lang, i18n::K::NeedPort).to_owned();
             return;
         }
         self.wireless_busy = true;
-        self.status = format!("正在连接 {}...", addr);
+        let lang = self.lang;
+        self.status = i18n::tf(lang, i18n::K::Connecting, &[&addr]);
         let tx = self.tx.clone();
         thread::spawn(move || {
             let adb = runtime_binary(ADB_BIN);
@@ -541,12 +575,12 @@ impl LauncherApp {
                     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
                     let combined = format!("{} {}", text, stderr);
                     if combined.contains("connected to") || combined.contains("already connected") {
-                        Ok(format!("已连接: {}", addr))
+                        Ok(i18n::tf(lang, i18n::K::Connected, &[&addr]))
                     } else {
-                        Err(format!("连接失败: {}", combined.trim()))
+                        Err(i18n::tf(lang, i18n::K::ConnectFailed, &[combined.trim()]))
                     }
                 }
-                Err(e) => Err(format!("connect 执行失败: {}", e)),
+                Err(e) => Err(i18n::tf(lang, i18n::K::ConnectExecFailed, &[&e.to_string()])),
             };
             let _ = tx.send(match result {
                 Ok(msg) => AppMsg::WirelessResult(msg),
@@ -558,7 +592,12 @@ impl LauncherApp {
     /// Run `adb pair` once. The bool in the error marks a stale adb server
     /// (protocol fault / empty status), which is worth one retry after
     /// `adb kill-server`.
-    fn adb_pair_once(adb: &std::path::Path, addr: &str, code: &str) -> Result<String, (String, bool)> {
+    fn adb_pair_once(
+        adb: &std::path::Path,
+        addr: &str,
+        code: &str,
+        lang: i18n::Lang,
+    ) -> Result<String, (String, bool)> {
         match hidden_command(adb).args(["pair", addr, code]).output() {
             Ok(out) => {
                 let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -572,13 +611,15 @@ impl LauncherApp {
                         || lower.contains("couldn't read status")
                         || lower.contains("undefined error")
                         || lower.contains("connection refused");
-                    Err((
-                        format!("配对失败: {}", if combined.is_empty() { "未知错误" } else { &combined }),
-                        stale,
-                    ))
+                    let detail = if combined.is_empty() {
+                        i18n::t(lang, i18n::K::Unknown)
+                    } else {
+                        combined.as_str()
+                    };
+                    Err((i18n::tf(lang, i18n::K::PairFailed, &[detail]), stale))
                 }
             }
-            Err(e) => Err((format!("pair 执行失败: {}", e), false)),
+            Err(e) => Err((i18n::tf(lang, i18n::K::PairExecFailed, &[&e.to_string()]), false)),
         }
     }
 
@@ -593,34 +634,41 @@ impl LauncherApp {
         let addr = self.pair_addr.trim().to_string();
         let code = self.pair_code.trim().to_string();
         if addr.is_empty() || code.is_empty() {
-            self.status = "请填写配对地址和配对码".to_owned();
+            self.status = i18n::t(self.lang, i18n::K::PairNeedInput).to_owned();
             return;
         }
         if !addr.contains(':') {
-            self.status = "配对地址需要带端口，例如 192.168.1.5:37371".to_owned();
+            self.status = i18n::t(self.lang, i18n::K::PairNeedPort).to_owned();
             return;
         }
         self.wireless_busy = true;
-        self.status = format!("正在配对 {}...", addr);
+        let lang = self.lang;
+        self.status = i18n::tf(lang, i18n::K::Pairing, &[&addr]);
         self.logs.push(format!(">>> adb pair {} {}", addr, code));
         let tx = self.tx.clone();
         let addr_for_log = addr.clone();
         thread::spawn(move || {
             let adb = runtime_binary(ADB_BIN);
-            let mut result = Self::adb_pair_once(&adb, &addr, &code);
+            let mut result = Self::adb_pair_once(&adb, &addr, &code, lang);
             let need_retry = matches!(&result, Err((_, stale)) if *stale);
             if need_retry {
-                tx.send(AppMsg::Log("配对握手失败，正在重启 adb server 后重试...".to_owned())).ok();
+                tx.send(AppMsg::Log(
+                    i18n::t(lang, i18n::K::PairRetryLog).to_owned(),
+                ))
+                .ok();
                 let _ = hidden_command(&adb).arg("kill-server").output();
-                result = Self::adb_pair_once(&adb, &addr, &code);
+                result = Self::adb_pair_once(&adb, &addr, &code, lang);
                 if result.is_ok() {
-                    tx.send(AppMsg::Log(">>> adb kill-server (自动重试)".to_owned())).ok();
+                    tx.send(AppMsg::Log(
+                        i18n::t(lang, i18n::K::LogKillServer).to_owned(),
+                    ))
+                    .ok();
                 }
             }
             let msg = match result {
                 Ok(detail) => {
                     let ip = addr_for_log.rsplit_once(':').map(|p| p.0).unwrap_or(&addr_for_log).to_string();
-                    let msg = format!("配对成功（{}）。正在发现设备...", detail);
+                    let msg = i18n::tf(lang, i18n::K::PairedOk, &[&detail]);
                     AppMsg::Paired(msg, ip)
                 }
                 Err((e, _)) => AppMsg::Error(e),
@@ -641,20 +689,21 @@ impl LauncherApp {
             if !a.contains(':') { a.push_str(":5555"); }
             a
         } else {
-            self.status = "请选择无线设备或输入地址".to_owned();
+            self.status = i18n::t(self.lang, i18n::K::PickWireless).to_owned();
             return;
         };
         self.wireless_busy = true;
-        self.status = format!("正在断开 {}...", target);
+        let lang = self.lang;
+        self.status = i18n::tf(lang, i18n::K::Disconnecting, &[&target]);
         let tx = self.tx.clone();
         thread::spawn(move || {
             let adb = runtime_binary(ADB_BIN);
             let result = match hidden_command(&adb).args(["disconnect", &target]).output() {
                 Ok(out) => {
                     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                    Ok(format!("已断开 {}: {}", target, text))
+                    Ok(i18n::tf(lang, i18n::K::Disconnected, &[&target, &text]))
                 }
-                Err(e) => Err(format!("disconnect 执行失败: {}", e)),
+                Err(e) => Err(i18n::tf(lang, i18n::K::DisconnectExecFailed, &[&e.to_string()])),
             };
             let _ = tx.send(match result {
                 Ok(msg) => AppMsg::WirelessResult(msg),
@@ -674,6 +723,12 @@ impl eframe::App for LauncherApp {
         if ctx.style().visuals.dark_mode != self.dark {
             theme::apply(ctx, self.dark);
         }
+        if self.title_lang != Some(self.lang) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+                i18n::t(self.lang, i18n::K::AppTitle).to_owned(),
+            ));
+            self.title_lang = Some(self.lang);
+        }
         let mut got_log = false;
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
@@ -687,7 +742,11 @@ impl eframe::App for LauncherApp {
                         .and_then(|s| self.devices.iter().position(|d| d.serial == s))
                         .unwrap_or(0)
                         .min(self.devices.len().saturating_sub(1));
-                    self.status = format!("扫描完成，发现 {} 台设备", count);
+                    self.status = i18n::tf(
+                        self.lang,
+                        i18n::K::ScanDone,
+                        &[&count.to_string()],
+                    );
                     self.scanning = false;
                 }
                 AppMsg::Error(e) => {
@@ -746,19 +805,40 @@ impl eframe::App for LauncherApp {
                                         .color(p.text),
                                 );
                                 ui.add_space(2.0);
-                                theme::caption(ui, p, "scrcpy 启动器");
+                                theme::caption(ui, p, i18n::t(self.lang, i18n::K::Subtitle));
                             });
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let label = if self.dark { "浅色" } else { "深色" };
-                                    if theme::secondary(ui, p, label, true).clicked() {
+                                    let theme_label = i18n::t(
+                                        self.lang,
+                                        if self.dark {
+                                            i18n::K::ThemeLight
+                                        } else {
+                                            i18n::K::ThemeDark
+                                        },
+                                    );
+                                    if theme::secondary(ui, p, theme_label, true).clicked() {
                                         self.dark = !self.dark;
                                         theme::apply(ctx, self.dark);
                                         ctx.request_repaint();
                                     }
-                                    if theme::secondary(ui, p, "关于", true).clicked() {
+                                    if theme::secondary(
+                                        ui,
+                                        p,
+                                        i18n::t(self.lang, i18n::K::AboutBtn),
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
                                         self.show_about = true;
+                                    }
+                                    if theme::secondary(ui, p, self.lang.short(), true)
+                                        .on_hover_text(i18n::t(self.lang, i18n::K::LangHint))
+                                        .clicked()
+                                    {
+                                        self.lang = self.lang.next();
+                                        i18n::save_lang(self.lang);
                                     }
                                 },
                             );
@@ -768,30 +848,32 @@ impl eframe::App for LauncherApp {
 
                         // ---------- Device ----------
                         theme::card(ui, p, |ui| {
-                            theme::section(ui, p, "设备");
+                            theme::section(ui, p, i18n::t(self.lang, i18n::K::SectionDevice));
                             ui.add_space(10.0);
                             ui.horizontal(|ui| {
                                 let refresh_w = 66.0;
                                 let combo_w = (ui.available_width() - refresh_w - 8.0).max(120.0);
                                 if self.scanning {
                                     ui.label(
-                                        egui::RichText::new("扫描中...").size(13.0).color(p.text_weak),
+                                        egui::RichText::new(i18n::t(self.lang, i18n::K::Scanning))
+                                            .size(13.0)
+                                            .color(p.text_weak),
                                     );
                                 } else if self.devices.is_empty() {
                                     ui.label(
-                                        egui::RichText::new("未发现设备，先用 USB 连上手机")
+                                        egui::RichText::new(i18n::t(self.lang, i18n::K::NoDeviceHint))
                                             .size(13.0)
                                             .color(p.text_weak),
                                     );
                                 } else {
                                     let selected = &self.devices[self.selected];
-                                    let kind = selected.kind();
+                                    let kind = selected.kind(self.lang);
                                     egui::ComboBox::from_id_salt("device")
                                         .width(combo_w)
                                         .selected_text(format!("{} ({})", selected.model, kind))
                                         .show_ui(ui, |ui| {
                                             for (i, d) in self.devices.iter().enumerate() {
-                                                let kind = d.kind();
+                                                let kind = d.kind(self.lang);
                                                 let text = format!(
                                                     "{} ({}) [{}]",
                                                     d.model, kind, d.serial
@@ -800,7 +882,14 @@ impl eframe::App for LauncherApp {
                                             }
                                         });
                                 }
-                                if theme::secondary(ui, p, "刷新", !self.scanning).clicked() {
+                                if theme::secondary(
+                                    ui,
+                                    p,
+                                    i18n::t(self.lang, i18n::K::Refresh),
+                                    !self.scanning,
+                                )
+                                .clicked()
+                                {
                                     self.scan_devices();
                                 }
                             });
@@ -809,11 +898,14 @@ impl eframe::App for LauncherApp {
                                 ui.add_space(10.0);
                                 ui.horizontal(|ui| {
                                     let (kind, color) = if d.is_emulator() {
-                                        ("模拟器", p.text_weak)
+                                        (
+                                            i18n::t(self.lang, i18n::K::KindEmulator),
+                                            p.text_weak,
+                                        )
                                     } else if d.is_wireless() {
-                                        ("无线", p.accent)
+                                        (i18n::t(self.lang, i18n::K::KindWireless), p.accent)
                                     } else {
-                                        ("USB", p.success)
+                                        (i18n::t(self.lang, i18n::K::KindUsb), p.success)
                                     };
                                     theme::pill(ui, p, kind, color);
                                     ui.label(
@@ -832,24 +924,34 @@ impl eframe::App for LauncherApp {
 
                         // ---------- Session ----------
                         theme::card(ui, p, |ui| {
-                            theme::section(ui, p, "画面");
+                            theme::section(ui, p, i18n::t(self.lang, i18n::K::SectionScreen));
                             ui.add_space(10.0);
 
                             ui.label(
-                                egui::RichText::new("分辨率").size(12.0).color(p.text_weak),
+                                egui::RichText::new(i18n::t(self.lang, i18n::K::Resolution))
+                                    .size(12.0)
+                                    .color(p.text_weak),
                             );
                             ui.add_space(4.0);
                             theme::segmented(
                                 ui,
                                 p,
                                 &mut self.resolution,
-                                &["720p", "960p", "1280p", "原生", "自定义"],
+                                &[
+                                    "720p",
+                                    "960p",
+                                    "1280p",
+                                    i18n::t(self.lang, i18n::K::Native),
+                                    i18n::t(self.lang, i18n::K::Custom),
+                                ],
                             );
                             if self.resolution == 4 {
                                 ui.add_space(6.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        egui::RichText::new("宽度").size(12.0).color(p.text_weak),
+                                        egui::RichText::new(i18n::t(self.lang, i18n::K::Width))
+                                            .size(12.0)
+                                            .color(p.text_weak),
                                     );
                                     ui.add(
                                         egui::TextEdit::singleline(&mut self.custom_size)
@@ -860,14 +962,28 @@ impl eframe::App for LauncherApp {
                             }
 
                             ui.add_space(12.0);
-                            ui.label(egui::RichText::new("帧率").size(12.0).color(p.text_weak));
+                            ui.label(
+                                egui::RichText::new(i18n::t(self.lang, i18n::K::Fps))
+                                    .size(12.0)
+                                    .color(p.text_weak),
+                            );
                             ui.add_space(4.0);
-                            theme::segmented(ui, p, &mut self.fps, &["15", "30", "60", "原生"]);
+                            theme::segmented(
+                                ui,
+                                p,
+                                &mut self.fps,
+                                &[
+                                    "15",
+                                    "30",
+                                    "60",
+                                    i18n::t(self.lang, i18n::K::Native),
+                                ],
+                            );
 
                             ui.add_space(14.0);
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    egui::RichText::new("连接时保持亮屏")
+                                    egui::RichText::new(i18n::t(self.lang, i18n::K::KeepAwakeLabel))
                                         .size(13.5)
                                         .color(p.text),
                                 );
@@ -884,13 +1000,17 @@ impl eframe::App for LauncherApp {
 
                         // ---------- Wireless ----------
                         theme::card(ui, p, |ui| {
-                            theme::section(ui, p, "无线连接");
+                            theme::section(ui, p, i18n::t(self.lang, i18n::K::SectionWireless));
                             ui.add_space(10.0);
                             theme::segmented(
                                 ui,
                                 p,
                                 &mut self.wireless_tab,
-                                &["USB 一键", "配对码", "手动"],
+                                &[
+                                    i18n::t(self.lang, i18n::K::TabUsb),
+                                    i18n::t(self.lang, i18n::K::TabPair),
+                                    i18n::t(self.lang, i18n::K::TabManual),
+                                ],
                             );
                             ui.add_space(12.0);
 
@@ -899,22 +1019,27 @@ impl eframe::App for LauncherApp {
                                     theme::caption(
                                         ui,
                                         p,
-                                        "插 USB 线执行一次，自动切到 5555 端口并连上",
+                                        i18n::t(self.lang, i18n::K::UsbHint),
                                     );
                                     ui.add_space(8.0);
                                     ui.horizontal(|ui| {
                                         if theme::tinted(
                                             ui,
                                             p,
-                                            "从 USB 开启无线",
+                                            i18n::t(self.lang, i18n::K::EnableFromUsb),
                                             !self.wireless_busy,
                                         )
                                         .clicked()
                                         {
                                             self.enable_wireless();
                                         }
-                                        if theme::secondary(ui, p, "断开", !self.wireless_busy)
-                                            .clicked()
+                                        if theme::secondary(
+                                            ui,
+                                            p,
+                                            i18n::t(self.lang, i18n::K::Disconnect),
+                                            !self.wireless_busy,
+                                        )
+                                        .clicked()
                                         {
                                             self.disconnect_wireless();
                                         }
@@ -923,7 +1048,10 @@ impl eframe::App for LauncherApp {
                                 1 => {
                                     ui.horizontal(|ui| {
                                         ui.label(
-                                            egui::RichText::new("配对地址")
+                                            egui::RichText::new(i18n::t(
+                                                self.lang,
+                                                i18n::K::PairAddr,
+                                            ))
                                                 .size(12.0)
                                                 .color(p.text_weak),
                                         );
@@ -938,7 +1066,10 @@ impl eframe::App for LauncherApp {
                                     ui.add_space(6.0);
                                     ui.horizontal(|ui| {
                                         ui.label(
-                                            egui::RichText::new("配对码")
+                                            egui::RichText::new(i18n::t(
+                                                self.lang,
+                                                i18n::K::PairCode,
+                                            ))
                                                 .size(12.0)
                                                 .color(p.text_weak),
                                         );
@@ -948,8 +1079,13 @@ impl eframe::App for LauncherApp {
                                                 .hint_text("123456")
                                                 .desired_width(90.0),
                                         );
-                                        if theme::tinted(ui, p, "配对", !self.wireless_busy)
-                                            .clicked()
+                                        if theme::tinted(
+                                            ui,
+                                            p,
+                                            i18n::t(self.lang, i18n::K::PairBtn),
+                                            !self.wireless_busy,
+                                        )
+                                        .clicked()
                                         {
                                             self.pair_wireless();
                                         }
@@ -958,13 +1094,16 @@ impl eframe::App for LauncherApp {
                                     theme::caption(
                                         ui,
                                         p,
-                                        "手机：开发者选项 → 无线调试 → 使用配对码配对设备",
+                                        i18n::t(self.lang, i18n::K::PairHint),
                                     );
                                 }
                                 _ => {
                                     ui.horizontal(|ui| {
                                         ui.label(
-                                            egui::RichText::new("地址")
+                                            egui::RichText::new(i18n::t(
+                                                self.lang,
+                                                i18n::K::Addr,
+                                            ))
                                                 .size(12.0)
                                                 .color(p.text_weak),
                                         );
@@ -978,13 +1117,23 @@ impl eframe::App for LauncherApp {
                                     });
                                     ui.add_space(8.0);
                                     ui.horizontal(|ui| {
-                                        if theme::tinted(ui, p, "连接", !self.wireless_busy)
-                                            .clicked()
+                                        if theme::tinted(
+                                            ui,
+                                            p,
+                                            i18n::t(self.lang, i18n::K::ConnectBtn),
+                                            !self.wireless_busy,
+                                        )
+                                        .clicked()
                                         {
                                             self.connect_wireless();
                                         }
-                                        if theme::secondary(ui, p, "断开", !self.wireless_busy)
-                                            .clicked()
+                                        if theme::secondary(
+                                            ui,
+                                            p,
+                                            i18n::t(self.lang, i18n::K::Disconnect),
+                                            !self.wireless_busy,
+                                        )
+                                        .clicked()
                                         {
                                             self.disconnect_wireless();
                                         }
@@ -993,7 +1142,7 @@ impl eframe::App for LauncherApp {
                                     theme::caption(
                                         ui,
                                         p,
-                                        "手机与电脑须在同一 WiFi；配对端口与连接端口不同",
+                                        i18n::t(self.lang, i18n::K::ManualHint),
                                     );
                                 }
                             }
@@ -1009,7 +1158,10 @@ impl eframe::App for LauncherApp {
                             let start = ui.add_sized(
                                 [start_w, 42.0],
                                 egui::Button::new(
-                                    egui::RichText::new("启动投屏")
+                                    egui::RichText::new(i18n::t(
+                                        self.lang,
+                                        i18n::K::StartMirror,
+                                    ))
                                         .size(15.0)
                                         .strong()
                                         .color(egui::Color32::WHITE),
@@ -1023,7 +1175,9 @@ impl eframe::App for LauncherApp {
                             let stop = ui.add_sized(
                                 [stop_w, 42.0],
                                 egui::Button::new(
-                                    egui::RichText::new("停止").size(14.0).color(p.text),
+                                    egui::RichText::new(i18n::t(self.lang, i18n::K::StopBtn))
+                                        .size(14.0)
+                                        .color(p.text),
                                 )
                                 .fill(p.control)
                                 .corner_radius(egui::CornerRadius::same(10)),
@@ -1038,7 +1192,14 @@ impl eframe::App for LauncherApp {
                             theme::pill(
                                 ui,
                                 p,
-                                if running { "投屏中" } else { "已停止" },
+                                i18n::t(
+                                    self.lang,
+                                    if running {
+                                        i18n::K::Running
+                                    } else {
+                                        i18n::K::StoppedBadge
+                                    },
+                                ),
                                 if running { p.success } else { p.text_weak },
                             );
                             ui.label(
@@ -1049,8 +1210,14 @@ impl eframe::App for LauncherApp {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let label =
-                                        if self.show_log { "收起日志" } else { "运行日志" };
+                                    let label = i18n::t(
+                                        self.lang,
+                                        if self.show_log {
+                                            i18n::K::HideLog
+                                        } else {
+                                            i18n::K::ShowLog
+                                        },
+                                    );
                                     if ui
                                         .add(
                                             egui::Button::new(
@@ -1071,7 +1238,10 @@ impl eframe::App for LauncherApp {
                                         && ui
                                             .add(
                                                 egui::Button::new(
-                                                    egui::RichText::new("清空")
+                                                    egui::RichText::new(i18n::t(
+                                                        self.lang,
+                                                        i18n::K::Clear,
+                                                    ))
                                                         .size(11.5)
                                                         .color(p.text_weak),
                                                 )
@@ -1099,7 +1269,10 @@ impl eframe::App for LauncherApp {
                                             ui.set_width(ui.available_width());
                                             if self.logs.is_empty() {
                                                 ui.label(
-                                                    egui::RichText::new("暂无输出")
+                                                    egui::RichText::new(i18n::t(
+                                                        self.lang,
+                                                        i18n::K::NoOutput,
+                                                    ))
                                                         .size(11.0)
                                                         .color(p.text_weak),
                                                 );
@@ -1135,7 +1308,7 @@ impl eframe::App for LauncherApp {
             let p = theme::palette(self.dark);
             let mut open = true;
             let mut close_clicked = false;
-            egui::Window::new("关于")
+            egui::Window::new(i18n::t(self.lang, i18n::K::AboutBtn))
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
@@ -1176,23 +1349,21 @@ impl eframe::App for LauncherApp {
                     );
                     ui.add_space(10.0);
                     ui.label(
-                        egui::RichText::new(
-                            "用 Rust + egui 写的 scrcpy 图形启动器，只负责界面与参数拼装，\
-                             投屏和控制全部由 scrcpy 完成。",
-                        )
+                        egui::RichText::new(i18n::t(self.lang, i18n::K::AboutDesc))
                         .size(12.5)
                         .color(p.text),
                     );
                     ui.add_space(12.0);
                     ui.separator();
                     ui.add_space(8.0);
-                    theme::caption(ui, p, "组件与许可");
+                    theme::caption(ui, p, i18n::t(self.lang, i18n::K::SectionLicenses));
                     ui.add_space(6.0);
                     for line in [
                         "scrcpy 5.0.1 · Apache-2.0 · github.com/Genymobile/scrcpy",
                         "Android platform-tools (adb) · Apache-2.0",
                         "eframe / egui · MIT OR Apache-2.0",
                         "Noto Sans SC · SIL OFL 1.1",
+                        "Nanum Gothic · SIL OFL 1.1",
                     ] {
                         ui.add(
                             egui::Label::new(
@@ -1203,12 +1374,14 @@ impl eframe::App for LauncherApp {
                     }
                     ui.add_space(6.0);
                     ui.label(
-                        egui::RichText::new("本程序不修改手机内容，也不收集任何数据。")
+                        egui::RichText::new(i18n::t(self.lang, i18n::K::Privacy))
                             .size(11.5)
                             .color(p.text_weak),
                     );
                     ui.add_space(10.0);
-                    if theme::secondary(ui, p, "关闭", true).clicked() {
+                    if theme::secondary(ui, p, i18n::t(self.lang, i18n::K::CloseBtn), true)
+                        .clicked()
+                    {
                         close_clicked = true;
                     }
                 });
@@ -1252,7 +1425,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "scrcpy 启动器",
+        "Scrcpy Launcher",
         options,
         Box::new(|cc| Ok(Box::new(LauncherApp::new(cc)))),
     )

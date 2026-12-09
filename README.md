@@ -1,6 +1,6 @@
 # Scrcpy Launcher
 
-一个给 [scrcpy](https://github.com/Genymobile/scrcpy) 用的轻量图形启动器。选设备、选分辨率、选帧率、连接时保持亮屏，点一下就开始投屏。Apple 风格界面，Windows / macOS / Linux 三端一套视觉。
+一个给 [scrcpy](https://github.com/Genymobile/scrcpy) 用的轻量图形启动器。选设备、选分辨率、选帧率、连接时保持亮屏，点一下就开始投屏。Apple 风格界面，简中 / English / 日本語 / 한국어 四语言，Windows / macOS / Linux 三端一套视觉。
 
 ![界面截图](assets/readme-screenshot.png)
 
@@ -13,6 +13,7 @@ scrcpy 本身是命令行工具，每次投屏都要敲一长串参数。这个�
 ## 功能
 
 - Apple 风格卡片界面，浅色 / 深色跟随系统，右上角可切换，三端一致
+- **四语言界面**：简中 / English / 日本語 / 한국어，默认跟随系统，右上角按钮点一下循环切换并记住选择
 - 自动扫描 adb 设备，下拉选择（显示型号和序列号，标注 USB / 无线）
 - 分辨率：720 / 960 / 1280 / 原生 / 自定义
 - 帧率：15 / 30 / 60 / 原生
@@ -32,11 +33,11 @@ scrcpy 本身是命令行工具，每次投屏都要敲一长串参数。这个�
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| Windows | `ScrcpyLauncher-1.1.2-setup.exe` | 当前用户安装，无需管理员权限 |
-| macOS (Apple Silicon) | `ScrcpyLauncher-1.1.2-arm64.dmg` | 拖进「应用程序」即可 |
-| Linux (x86-64) | `scrcpy-launcher_1.1.2_amd64.deb` | `sudo apt install ./scrcpy-launcher_1.1.2_amd64.deb` |
+| Windows | `ScrcpyLauncher-1.1.3-setup.exe` | 当前用户安装，无需管理员权限 |
+| macOS (Apple Silicon) | `ScrcpyLauncher-1.1.3-arm64.dmg` | 拖进「应用程序」即可 |
+| Linux (x86-64) | `scrcpy-launcher_1.1.3_amd64.deb` | `sudo apt install ./scrcpy-launcher_1.1.3_amd64.deb` |
 
-Windows 安装包带简体中文安装向导；macOS 的 DMG 已做 ad-hoc 签名；Linux 包依赖系统自带的 `adb` 与 `scrcpy`，apt 会自动安装。校验值见 `SHA256SUMS.txt`。
+Windows 安装包向导支持简中 / English / 日本語 / 한국어；macOS 的 DMG 已做 ad-hoc 签名；Linux 包依赖系统自带的 `adb` 与 `scrcpy`，apt 会自动安装。校验值见 `SHA256SUMS.txt`。
 
 ## 使用
 
@@ -55,6 +56,13 @@ xattr -dr com.apple.quarantine "/Applications/Scrcpy Launcher.app"
 ## 从源码构建
 
 需要 Rust（Windows 用 MSVC，macOS 用 Xcode Command Line Tools，Linux 用 build-essential）。
+
+字体不在仓库里（体积太大），首次构建前先取一次：
+
+```bash
+bash scripts/fetch-fonts.sh
+```
+
 
 Windows：
 
@@ -89,6 +97,7 @@ Linux 版运行依赖系统 `adb` 与 `scrcpy`：`sudo apt install -y adb scrcpy
 - **SDL 3.4.18** — Sam Lantinga，zlib
 - **FFmpeg / libusb** — LGPL-2.1-or-later
 - **Noto Sans SC** — Google / Noto 项目，SIL OFL 1.1
+- **Nanum Gothic** — NHN Corporation，SIL OFL 1.1（韩文回退字体）
 - **egui / eframe 0.32** — Emil Ernerfeldt，MIT OR Apache-2.0
 
 完整署名见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)，许可证全文在 `licenses/` 目录。安装包和 DMG 内也包含这些文件。
