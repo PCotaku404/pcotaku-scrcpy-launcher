@@ -2,10 +2,10 @@
 ; Installs per-user (no admin rights required).
 
 #define MyAppName "Scrcpy Launcher"
-#define MyAppVersion "1.1.1"
+#define MyAppVersion "1.1.2"
 #define MyAppPublisher "Scrcpy Launcher contributors"
 #define MyAppExeName "ScrcpyLauncher.exe"
-#define MyAppData "C:\Users\29682\WorkBuddy\2026-11-27-21-06-48"
+#define MyAppData "E:\pcotaku-scrcpy-launcher"
 #define MyScrcpyData MyAppData + "\tools\scrcpy-win64-v5.0.1"
 #define MyGuiData MyAppData + "\scrcpy-gui"
 

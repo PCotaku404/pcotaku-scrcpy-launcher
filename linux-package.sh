@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BIN="${1:-$HOME/.cache/scrcpy-gui-target/release/scrcpy-gui}"
-VERSION="1.1.1"
+VERSION="1.1.2"
 
 if [ ! -x "$BIN" ]; then
     echo "找不到可执行文件: $BIN"

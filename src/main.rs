@@ -23,7 +23,7 @@ const ADB_BIN: &str = "adb.exe";
 #[cfg(windows)]
 const SCRCPY_BIN: &str = "scrcpy.exe";
 #[cfg(windows)]
-const DEV_ROOT: &str = r"C:\Users\29682\WorkBuddy\2026-11-27-21-06-48\tools\scrcpy-win64-v5.0.1";
+const DEV_ROOT: &str = r"E:\pcotaku-scrcpy-launcher\tools\scrcpy-win64-v5.0.1";
 
 #[cfg(target_os = "linux")]
 const ADB_BIN: &str = "adb";
@@ -40,6 +40,18 @@ const SCRCPY_BIN: &str = "scrcpy";
 const DEV_ROOT: &str = "/opt/homebrew/bin";
 
 const MAX_LOG_LINES: usize = 200;
+#[cfg(windows)]
+const fn platform_label() -> &'static str {
+    " · Windows (x86-64)"
+}
+#[cfg(target_os = "macos")]
+const fn platform_label() -> &'static str {
+    " · macOS (Apple Silicon)"
+}
+#[cfg(target_os = "linux")]
+const fn platform_label() -> &'static str {
+    " · Linux (x86-64)"
+}
 
 fn find_in_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
@@ -94,6 +106,32 @@ impl Device {
     /// adb serial for wireless devices looks like "192.168.1.5:5555".
     fn is_wireless(&self) -> bool {
         self.serial.contains(':') && self.serial.parse::<u64>().is_err()
+    }
+
+    /// Android emulator transports are named "emulator-5554" - no colon, so the
+    /// wireless check treats them as USB phones, and one-click would happily
+    /// run `adb tcpip` against a simulator. Automation tools (MAA and friends)
+    /// also reach the same emulator through its adb port as "127.0.0.1:5555".
+    fn is_emulator(&self) -> bool {
+        self.serial.starts_with("emulator-")
+            || self.serial.starts_with("127.0.0.1:")
+            || self.serial.starts_with("localhost:")
+    }
+
+    /// A physical phone attached over USB: the only kind that supports `adb tcpip`.
+    fn is_usb(&self) -> bool {
+        !self.is_wireless() && !self.is_emulator()
+    }
+
+    /// Short label for the UI.
+    fn kind(&self) -> &'static str {
+        if self.is_emulator() {
+            "模拟器"
+        } else if self.is_wireless() {
+            "无线"
+        } else {
+            "USB"
+        }
     }
 }
 
@@ -163,6 +201,7 @@ struct LauncherApp {
     dark: bool,
     show_log: bool,
     scroll_to_log: bool,
+    show_about: bool,
 }
 
 fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -224,6 +263,7 @@ impl LauncherApp {
             dark,
             show_log: false,
             scroll_to_log: false,
+            show_about: false,
         };
         app.scan_devices();
         app
@@ -260,6 +300,8 @@ impl LauncherApp {
                             .unwrap_or_else(|| format!("设备 {}", serial));
                         devices.push(Device { serial, model, state });
                     }
+                    // USB phones first, then wireless, then emulators.
+                    devices.sort_by_key(|d| (!d.is_usb(), d.is_emulator()));
                     AppMsg::Devices(devices)
                 }
                 Err(e) => AppMsg::Error(format!("adb 执行失败: {}", e)),
@@ -386,16 +428,36 @@ impl LauncherApp {
             self.status = "没有可用设备，请先用 USB 连接手机".to_owned();
             return;
         }
-        let device = &self.devices[self.selected];
-        if device.is_wireless() {
-            self.status = "当前选中的是无线设备，无需开启无线".to_owned();
-            return;
-        }
-        if device.state != "device" {
-            self.status = format!("设备状态为 {}，无法开启无线", device.state);
-            return;
-        }
-
+        // Prefer the selected row, but fall back to any usable USB device: the
+        // same phone often shows up twice (USB + wireless), and picking the
+        // wireless row used to abort silently with a confusing message.
+        let idx = if self.devices[self.selected].is_usb()
+            && self.devices[self.selected].state == "device"
+        {
+            self.selected
+        } else {
+            match self
+                .devices
+                .iter()
+                .position(|d| d.is_usb() && d.state == "device")
+            {
+                Some(i) => i,
+                None => {
+                    // Tell "cable unplugged" apart from "plugged but not ready"
+                    // (e.g. the on-phone USB-debugging prompt was not accepted).
+                    if let Some(d) = self.devices.iter().find(|d| d.is_usb()) {
+                        self.status = format!(
+                            "USB 设备状态为 {}，请在手机上点「允许 USB 调试」后重试",
+                            d.state
+                        );
+                    } else {
+                        self.status = "没有通过 USB 连接的设备，请先插好数据线再点".to_owned();
+                    }
+                    return;
+                }
+            }
+        };
+        let device = &self.devices[idx];
         let serial = device.serial.clone();
         let model = device.model.clone();
         self.wireless_busy = true;
@@ -406,7 +468,14 @@ impl LauncherApp {
         thread::spawn(move || {
             let adb = runtime_binary(ADB_BIN);
             let result = (|| -> Result<String, String> {
-                // Step 1: switch device to TCP/IP mode on port 5555
+                // Read the WLAN IP BEFORE `tcpip`: that command restarts adbd in
+                // TCP mode and the USB serial becomes unusable for a moment
+                // ("error: closed"), so reading afterwards reliably fails.
+                let ip = device_wlan_ip(&adb, &serial)
+                    .ok_or_else(|| "读取设备 WLAN IP 失败，请确认手机已连接 WiFi".to_string())?;
+                let target = format!("{}:5555", ip);
+
+                // Switch device to TCP/IP mode on port 5555
                 let out = hidden_command(&adb)
                     .args(["-s", &serial, "tcpip", "5555"])
                     .output()
@@ -416,24 +485,24 @@ impl LauncherApp {
                     return Err(format!("tcpip 失败: {}", if err.is_empty() { "未知错误" } else { &err }));
                 }
 
-                // Step 2: read WLAN IP (device may drop USB briefly after tcpip)
-                let ip = device_wlan_ip(&adb, &serial)
-                    .ok_or_else(|| "读取设备 WLAN IP 失败，请确认手机已连接 WiFi".to_string())?;
-                let target = format!("{}:5555", ip);
-
-                // Step 3: connect over WiFi
-                let out = hidden_command(&adb)
-                    .args(["connect", &target])
-                    .output()
-                    .map_err(|e| format!("connect 执行失败: {}", e))?;
-                let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                let combined = format!("{} {}", text, stderr);
-                if combined.contains("connected to") || combined.contains("already connected") {
-                    Ok(format!("无线已开启: {} ({})", target, combined))
-                } else {
-                    Err(format!("连接 {} 未成功: {}", target, combined.trim()))
+                // adbd restarts in TCP mode asynchronously; the restart takes
+                // 1-3s depending on the ROM, so retry instead of a single try.
+                let mut last = String::new();
+                for attempt in 1..=4 {
+                    thread::sleep(Duration::from_millis(if attempt == 1 { 1200 } else { 1500 }));
+                    let out = hidden_command(&adb)
+                        .args(["connect", &target])
+                        .output()
+                        .map_err(|e| format!("connect 执行失败: {}", e))?;
+                    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    let combined = format!("{} {}", text, stderr).trim().to_string();
+                    if combined.contains("connected to") || combined.contains("already connected") {
+                        return Ok(format!("无线已开启: {} ({})", target, combined));
+                    }
+                    last = combined;
                 }
+                Err(format!("连接 {} 未成功（已重试 4 次）: {}", target, last))
             })();
             let _ = tx.send(match result {
                 Ok(msg) => AppMsg::WirelessResult(msg),
@@ -447,14 +516,19 @@ impl LauncherApp {
         if self.wireless_busy {
             return;
         }
-        let mut addr = self.wireless_addr.trim().to_string();
+        let addr = self.wireless_addr.trim().to_string();
         if addr.is_empty() {
-            self.status = "请输入设备 IP（可带端口）".to_owned();
+            self.status = "请输入设备 IP 和端口，例如 192.168.1.5:37541".to_owned();
             return;
         }
-        // Default port 5555 if none given
+        // Android 11+ wireless debugging listens on a random port, not 5555.
+        // Silently appending a default port would fail for every modern phone
+        // and look like a broken feature, so ask for the full address instead.
         if !addr.contains(':') {
-            addr.push_str(":5555");
+            self.status =
+                "请连同端口一起填写：把手机「无线调试」页的「IP 地址和端口」整行照抄进来"
+                    .to_owned();
+            return;
         }
         self.wireless_busy = true;
         self.status = format!("正在连接 {}...", addr);
@@ -481,8 +555,9 @@ impl LauncherApp {
         });
     }
 
-    /// One `adb pair` attempt. The `stale` flag marks errors that usually
-    /// mean the local adb server is in a bad state and worth restarting.
+    /// Run `adb pair` once. The bool in the error marks a stale adb server
+    /// (protocol fault / empty status), which is worth one retry after
+    /// `adb kill-server`.
     fn adb_pair_once(adb: &std::path::Path, addr: &str, code: &str) -> Result<String, (String, bool)> {
         match hidden_command(adb).args(["pair", addr, code]).output() {
             Ok(out) => {
@@ -508,9 +583,9 @@ impl LauncherApp {
     }
 
     /// Android 11+ wireless debugging: `adb pair IP:pair_port CODE`.
-    /// A stale adb server can produce a protocol fault even with correct
-    /// input; in that case restart the server and retry once. After pairing,
-    /// adb discovers the device over mDNS, so no manual connect is needed.
+    /// A stale local adb server often answers with `protocol fault`; retry once
+    /// after killing the server. On success adb discovers the device over mDNS,
+    /// so we just refresh the device list instead of asking for a second port.
     fn pair_wireless(&mut self) {
         if self.wireless_busy {
             return;
@@ -535,22 +610,16 @@ impl LauncherApp {
             let mut result = Self::adb_pair_once(&adb, &addr, &code);
             let need_retry = matches!(&result, Err((_, stale)) if *stale);
             if need_retry {
-                tx.send(AppMsg::Log("配对握手失败，正在重启 adb server 后重试...".to_owned()))
-                    .ok();
+                tx.send(AppMsg::Log("配对握手失败，正在重启 adb server 后重试...".to_owned())).ok();
                 let _ = hidden_command(&adb).arg("kill-server").output();
                 result = Self::adb_pair_once(&adb, &addr, &code);
                 if result.is_ok() {
-                    tx.send(AppMsg::Log(">>> adb kill-server (自动重试)".to_owned()))
-                        .ok();
+                    tx.send(AppMsg::Log(">>> adb kill-server (自动重试)".to_owned())).ok();
                 }
             }
             let msg = match result {
                 Ok(detail) => {
-                    let ip = addr_for_log
-                        .rsplit_once(':')
-                        .map(|p| p.0)
-                        .unwrap_or(&addr_for_log)
-                        .to_string();
+                    let ip = addr_for_log.rsplit_once(':').map(|p| p.0).unwrap_or(&addr_for_log).to_string();
                     let msg = format!("配对成功（{}）。正在发现设备...", detail);
                     AppMsg::Paired(msg, ip)
                 }
@@ -597,13 +666,27 @@ impl LauncherApp {
 
 impl eframe::App for LauncherApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // eframe re-applies the OS appearance after startup (and on system
+        // theme changes), which silently overrides the visuals pushed by
+        // `theme::apply`. The main panel is painted by hand from our palette so
+        // it looks fine, but anything egui draws itself - the About dialog,
+        // tooltips - then follows the OS theme instead. Keep them in sync.
+        if ctx.style().visuals.dark_mode != self.dark {
+            theme::apply(ctx, self.dark);
+        }
         let mut got_log = false;
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 AppMsg::Devices(devices) => {
                     let count = devices.len();
+                    // Keep the user's selection stable across re-sorts (USB rows
+                    // now come first, so a raw index would drift).
+                    let prev_serial = self.devices.get(self.selected).map(|d| d.serial.clone());
                     self.devices = devices;
-                    self.selected = self.selected.min(self.devices.len().saturating_sub(1));
+                    self.selected = prev_serial
+                        .and_then(|s| self.devices.iter().position(|d| d.serial == s))
+                        .unwrap_or(0)
+                        .min(self.devices.len().saturating_sub(1));
                     self.status = format!("扫描完成，发现 {} 台设备", count);
                     self.scanning = false;
                 }
@@ -674,6 +757,9 @@ impl eframe::App for LauncherApp {
                                         theme::apply(ctx, self.dark);
                                         ctx.request_repaint();
                                     }
+                                    if theme::secondary(ui, p, "关于", true).clicked() {
+                                        self.show_about = true;
+                                    }
                                 },
                             );
                         });
@@ -699,13 +785,13 @@ impl eframe::App for LauncherApp {
                                     );
                                 } else {
                                     let selected = &self.devices[self.selected];
-                                    let kind = if selected.is_wireless() { "无线" } else { "USB" };
+                                    let kind = selected.kind();
                                     egui::ComboBox::from_id_salt("device")
                                         .width(combo_w)
                                         .selected_text(format!("{} ({})", selected.model, kind))
                                         .show_ui(ui, |ui| {
                                             for (i, d) in self.devices.iter().enumerate() {
-                                                let kind = if d.is_wireless() { "无线" } else { "USB" };
+                                                let kind = d.kind();
                                                 let text = format!(
                                                     "{} ({}) [{}]",
                                                     d.model, kind, d.serial
@@ -722,7 +808,9 @@ impl eframe::App for LauncherApp {
                             if let Some(d) = self.devices.get(self.selected) {
                                 ui.add_space(10.0);
                                 ui.horizontal(|ui| {
-                                    let (kind, color) = if d.is_wireless() {
+                                    let (kind, color) = if d.is_emulator() {
+                                        ("模拟器", p.text_weak)
+                                    } else if d.is_wireless() {
                                         ("无线", p.accent)
                                     } else {
                                         ("USB", p.success)
@@ -870,7 +958,7 @@ impl eframe::App for LauncherApp {
                                     theme::caption(
                                         ui,
                                         p,
-                                        "手机：开发者选项 → 无线调试 → 使用配对码配对设备；配对码有时效，请尽快点配对",
+                                        "手机：开发者选项 → 无线调试 → 使用配对码配对设备",
                                     );
                                 }
                                 _ => {
@@ -884,7 +972,7 @@ impl eframe::App for LauncherApp {
                                         ui.add_enabled(
                                             !self.wireless_busy,
                                             egui::TextEdit::singleline(&mut self.wireless_addr)
-                                                .hint_text("192.168.1.5:5555")
+                                                .hint_text("192.168.1.5:37541")
                                                 .desired_width(width),
                                         );
                                     });
@@ -1038,6 +1126,94 @@ impl eframe::App for LauncherApp {
                         ui.add_space(8.0);
                     });
             });
+
+        // ---------- About ----------
+        if self.show_about {
+            // Recompute the palette here: if the theme was toggled this same
+            // frame, the outer `p` is one frame stale and the dialog would
+            // flash the old colours for a frame.
+            let p = theme::palette(self.dark);
+            let mut open = true;
+            let mut close_clicked = false;
+            egui::Window::new("关于")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                // Paint the dialog like a main-window card so it never falls
+                // back to egui's stock light/dark window frame.
+                .frame(
+                    egui::Frame::new()
+                        .fill(p.card)
+                        .stroke(egui::Stroke::new(1.0_f32, p.separator))
+                        .corner_radius(egui::CornerRadius::same(14))
+                        .inner_margin(egui::Margin::same(16))
+                        .shadow(egui::epaint::Shadow {
+                            offset: [0, 4],
+                            blur: 24,
+                            spread: 0,
+                            color: egui::Color32::from_black_alpha(if p.dark { 90 } else { 28 }),
+                        }),
+                )
+                .show(ctx, |ui| {
+                    ui.set_max_width(380.0);
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new("Scrcpy Launcher")
+                            .size(19.0)
+                            .strong()
+                            .color(p.text),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "v{}{}",
+                            env!("CARGO_PKG_VERSION"),
+                            platform_label()
+                        ))
+                        .size(12.0)
+                        .color(p.text_weak),
+                    );
+                    ui.add_space(10.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "用 Rust + egui 写的 scrcpy 图形启动器，只负责界面与参数拼装，\
+                             投屏和控制全部由 scrcpy 完成。",
+                        )
+                        .size(12.5)
+                        .color(p.text),
+                    );
+                    ui.add_space(12.0);
+                    ui.separator();
+                    ui.add_space(8.0);
+                    theme::caption(ui, p, "组件与许可");
+                    ui.add_space(6.0);
+                    for line in [
+                        "scrcpy 5.0.1 · Apache-2.0 · github.com/Genymobile/scrcpy",
+                        "Android platform-tools (adb) · Apache-2.0",
+                        "eframe / egui · MIT OR Apache-2.0",
+                        "Noto Sans SC · SIL OFL 1.1",
+                    ] {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(line).size(11.5).color(p.text_weak),
+                            )
+                            .selectable(true),
+                        );
+                    }
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new("本程序不修改手机内容，也不收集任何数据。")
+                            .size(11.5)
+                            .color(p.text_weak),
+                    );
+                    ui.add_space(10.0);
+                    if theme::secondary(ui, p, "关闭", true).clicked() {
+                        close_clicked = true;
+                    }
+                });
+            self.show_about = open && !close_clicked;
+        }
 
         ctx.request_repaint_after(Duration::from_millis(500));
     }

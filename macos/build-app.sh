@@ -40,9 +40,9 @@ xattr -dr com.apple.quarantine "$CONTENTS/Resources/scrcpy" 2>/dev/null || true
 echo "[5/5] 生成 DMG"
 mkdir -p "$ROOT/installer-output"
 hdiutil create -volname "Scrcpy Launcher" -srcfolder "$APP" -ov \
-    -format UDZO "$ROOT/installer-output/ScrcpyLauncher-1.1.1-arm64.dmg"
+    -format UDZO "$ROOT/installer-output/ScrcpyLauncher-1.1.2-arm64.dmg"
 
 echo ""
 echo "完成:"
 echo "  App: $APP"
-echo "  DMG: $ROOT/installer-output/ScrcpyLauncher-1.1.1-arm64.dmg"
+echo "  DMG: $ROOT/installer-output/ScrcpyLauncher-1.1.2-arm64.dmg"

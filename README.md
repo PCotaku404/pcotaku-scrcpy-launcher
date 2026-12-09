@@ -32,9 +32,9 @@ scrcpy 本身是命令行工具，每次投屏都要敲一长串参数。这个�
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| Windows | `ScrcpyLauncher-1.1.1-setup.exe` | 当前用户安装，无需管理员权限 |
-| macOS (Apple Silicon) | `ScrcpyLauncher-1.1.1-arm64.dmg` | 拖进「应用程序」即可 |
-| Linux (x86-64) | `scrcpy-launcher_1.1.1_amd64.deb` | `sudo apt install ./scrcpy-launcher_1.1.1_amd64.deb` |
+| Windows | `ScrcpyLauncher-1.1.2-setup.exe` | 当前用户安装，无需管理员权限 |
+| macOS (Apple Silicon) | `ScrcpyLauncher-1.1.2-arm64.dmg` | 拖进「应用程序」即可 |
+| Linux (x86-64) | `scrcpy-launcher_1.1.2_amd64.deb` | `sudo apt install ./scrcpy-launcher_1.1.2_amd64.deb` |
 
 Windows 安装包带简体中文安装向导；macOS 的 DMG 已做 ad-hoc 签名；Linux 包依赖系统自带的 `adb` 与 `scrcpy`，apt 会自动安装。校验值见 `SHA256SUMS.txt`。
 
