@@ -1,9 +1,7 @@
 //! Four-language UI text: 简体中文 / English / 日本語 / 한국어.
 //!
-//! Default language follows the OS UI language; a manual pick is stored in a
-//! small config file so it survives restarts.
-
-use std::path::PathBuf;
+//! Default language follows the OS UI language; a manual pick is persisted by
+//! `settings.rs`.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lang {
@@ -34,7 +32,7 @@ impl Lang {
         }
     }
 
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             Lang::Zh => "zh",
             Lang::En => "en",
@@ -43,7 +41,7 @@ impl Lang {
         }
     }
 
-    fn from_code(s: &str) -> Option<Lang> {
+    pub(crate) fn from_code(s: &str) -> Option<Lang> {
         match s {
             "zh" => Some(Lang::Zh),
             "en" => Some(Lang::En),
@@ -56,6 +54,7 @@ impl Lang {
 
 /// Every user-visible string. Values may contain `{}` placeholders; use
 /// [`tf`] for those, [`t`] otherwise.
+#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum K {
     AppTitle,
@@ -147,6 +146,47 @@ pub enum K {
     Disconnecting,
     Disconnected,
     DisconnectExecFailed,
+    // ---- 1.2.0 ----
+    AlreadyRunning,
+    Bitrate,
+    BitrateAuto,
+    BitrateManual,
+    BitrateHint,
+    Codec,
+    CodecH265Hint,
+    AudioTransport,
+    AudioTransportHint,
+    SectionCapture,
+    ContainerLabel,
+    ContainerMkvHint,
+    ContainerMp4Hint,
+    LowEnd,
+    LowEndHint,
+    ShotDir,
+    RecDir,
+    Browse,
+    DirSetShot,
+    DirSetRec,
+    DirPickUnavailable,
+    DirNotWritable,
+    ShotBtn,
+    RecStart,
+    RecStop,
+    RotateBtn,
+    RotateHintOption,
+    RotateHintAlt,
+    RotateFailed,
+    ShotSaved,
+    ShotFailed,
+    RecStarted,
+    RecSaved,
+    RecStartFailed,
+    NeedSession,
+    ExitCode,
+    LogExit,
+    ToolbarFallbackLog,
+    CustomBar,
+    CustomBarHint,
 }
 
 pub fn t(lang: Lang, k: K) -> &'static str {
@@ -242,6 +282,46 @@ pub fn t(lang: Lang, k: K) -> &'static str {
             Disconnecting => "正在断开 {}...",
             Disconnected => "已断开 {}: {}",
             DisconnectExecFailed => "disconnect 执行失败: {}",
+            AlreadyRunning => "投屏已在运行，请先停止",
+            Bitrate => "码率",
+            BitrateAuto => "自动",
+            BitrateManual => "手动",
+            BitrateHint => "自动按分辨率与帧率取默认值；手动填 Mbps，非法值按自动处理",
+            Codec => "编码",
+            CodecH265Hint => "H.265 需要系统安装 HEVC 视频播放扩展，部分设备不支持",
+            AudioTransport => "传输音频",
+            AudioTransportHint => "Android 11+；关闭后不传输手机声音",
+            SectionCapture => "截屏与录屏",
+            ContainerLabel => "录屏容器",
+            ContainerMkvHint => "MKV 更耐中断，意外退出也能正常播放",
+            ContainerMp4Hint => "MP4 兼容性好，但中途中断可能损坏；隐藏录制被强杀时有损坏风险",
+            LowEnd => "低配机模式",
+            LowEndHint => "录制时重启主会话（带 --record），切换会中断约 1–2 秒；适合性能较低的设备",
+            ShotDir => "截图目录",
+            RecDir => "录屏目录",
+            Browse => "选择",
+            DirSetShot => "截图目录已设为: {}",
+            DirSetRec => "录屏目录已设为: {}",
+            DirPickUnavailable => "无法打开文件夹选择框，请直接编辑路径",
+            DirNotWritable => "目录不存在且无法创建或不可写: {}",
+            ShotBtn => "截屏",
+            RecStart => "开始录屏",
+            RecStop => "停止录屏",
+            RotateBtn => "旋转",
+            RotateHintOption => "旋转：请点一下 scrcpy 窗口后按 Option+→",
+            RotateHintAlt => "旋转：请点一下 scrcpy 窗口后按 Alt+→",
+            RotateFailed => "旋转失败：无法把 scrcpy 窗口切到前台，请手动点击 scrcpy 窗口后按 Alt+→",
+            ShotSaved => "截图已保存: {}",
+            ShotFailed => "截屏失败: {}",
+            RecStarted => "开始录制: {}",
+            RecSaved => "录屏已保存: {}",
+            RecStartFailed => "录屏启动失败: {}",
+            NeedSession => "请先启动投屏",
+            ExitCode => "scrcpy 已退出（退出码 {}）",
+            LogExit => "scrcpy 已退出，退出码 {}",
+            ToolbarFallbackLog => "自定义窗口工具条未生效，已回退到原生标题栏",
+            CustomBar => "自定义窗口工具条",
+            CustomBarHint => "去掉 scrcpy 原标题栏，在窗口上方显示仿原生标题栏工具条（旋转/截屏/录屏/最小化/关闭）；下次启动生效，失败自动回退",
         },
         Lang::En => match k {
             AppTitle => "Scrcpy Launcher",
@@ -333,6 +413,46 @@ pub fn t(lang: Lang, k: K) -> &'static str {
             Disconnecting => "Disconnecting {}...",
             Disconnected => "Disconnected {}: {}",
             DisconnectExecFailed => "disconnect failed: {}",
+            AlreadyRunning => "Mirroring is already running - stop it first",
+            Bitrate => "Bitrate",
+            BitrateAuto => "Auto",
+            BitrateManual => "Manual",
+            BitrateHint => "Auto picks a default from resolution and frame rate; manual is in Mbps, invalid values fall back to Auto",
+            Codec => "Codec",
+            CodecH265Hint => "H.265 requires the HEVC video extension installed; some devices do not support it",
+            AudioTransport => "Transport audio",
+            AudioTransportHint => "Android 11+; when off, phone audio is not sent",
+            SectionCapture => "Screenshots & recording",
+            ContainerLabel => "Recording container",
+            ContainerMkvHint => "MKV survives interruptions - still playable after an unexpected exit",
+            ContainerMp4Hint => "MP4 is widely compatible, but an interrupted recording may be corrupted; force-killing hidden recording risks corruption",
+            LowEnd => "Low-end device mode",
+            LowEndHint => "Restarts the main session with --record; switching interrupts mirroring for about 1-2 s. For weaker devices",
+            ShotDir => "Screenshot folder",
+            RecDir => "Recording folder",
+            Browse => "Browse",
+            DirSetShot => "Screenshot folder set to: {}",
+            DirSetRec => "Recording folder set to: {}",
+            DirPickUnavailable => "No folder picker available - type the path directly",
+            DirNotWritable => "Folder cannot be created or is not writable: {}",
+            ShotBtn => "Screenshot",
+            RecStart => "Record",
+            RecStop => "Stop recording",
+            RotateBtn => "Rotate",
+            RotateHintOption => "Rotate: click the scrcpy window, then press Option+Right",
+            RotateHintAlt => "Rotate: click the scrcpy window, then press Alt+Right",
+            RotateFailed => "Rotate failed: could not bring the scrcpy window to the foreground - click it and press Alt+Right",
+            ShotSaved => "Screenshot saved: {}",
+            ShotFailed => "Screenshot failed: {}",
+            RecStarted => "Recording started: {}",
+            RecSaved => "Recording saved: {}",
+            RecStartFailed => "Could not start recording: {}",
+            NeedSession => "Start mirroring first",
+            ExitCode => "scrcpy exited (code {})",
+            LogExit => "scrcpy exited with code {}",
+            ToolbarFallbackLog => "Custom window toolbar unavailable - fell back to the native title bar",
+            CustomBar => "Custom window toolbar",
+            CustomBarHint => "Replaces the scrcpy title bar with a native-style toolbar attached above the window (rotate/screenshot/record/minimize/close); applies on next start, falls back automatically",
         },
         Lang::Ja => match k {
             AppTitle => "scrcpy ランチャー",
@@ -424,6 +544,46 @@ pub fn t(lang: Lang, k: K) -> &'static str {
             Disconnecting => "{} から切断しています...",
             Disconnected => "{} から切断しました: {}",
             DisconnectExecFailed => "disconnect の実行に失敗: {}",
+            AlreadyRunning => "ミラーリングは既に実行中です。先に停止してください",
+            Bitrate => "ビットレート",
+            BitrateAuto => "自動",
+            BitrateManual => "手動",
+            BitrateHint => "自動は解像度とフレームレートから既定値を選びます。手動は Mbps で入力（無効な値は自動扱い）",
+            Codec => "エンコーディング",
+            CodecH265Hint => "H.265 には HEVC ビデオ拡張のインストールが必要で、非対応の端末もあります",
+            AudioTransport => "音声を転送",
+            AudioTransportHint => "Android 11+。オフにすると端末の音声を送信しません",
+            SectionCapture => "スクリーンショットと録画",
+            ContainerLabel => "録画コンテナ",
+            ContainerMkvHint => "MKV は中断に強く、予期せず終了しても再生できます",
+            ContainerMp4Hint => "MP4 は互換性が高い反面、途中で中断すると破損する恐れがあります（隠し録画の強制終了は特に危険）",
+            LowEnd => "低スペック端末モード",
+            LowEndHint => "録画時にメインセッションを --record 付きで再起動します（切替時 1〜2 秒ほど中断）。性能の低い端末向け",
+            ShotDir => "スクリーンショット保存先",
+            RecDir => "録画保存先",
+            Browse => "選択",
+            DirSetShot => "スクリーンショット保存先を設定しました: {}",
+            DirSetRec => "録画保存先を設定しました: {}",
+            DirPickUnavailable => "フォルダ選択ダイアログを開けません。パスを直接入力してください",
+            DirNotWritable => "フォルダを作成できないか書き込み不可です: {}",
+            ShotBtn => "スクショ",
+            RecStart => "録画開始",
+            RecStop => "録画停止",
+            RotateBtn => "回転",
+            RotateHintOption => "回転: scrcpy ウィンドウをクリックしてから Option+→ を押してください",
+            RotateHintAlt => "回転: scrcpy ウィンドウをクリックしてから Alt+→ を押してください",
+            RotateFailed => "回転に失敗: scrcpy ウィンドウを前面にできません。手動でクリックして Alt+→ を押してください",
+            ShotSaved => "スクリーンショットを保存しました: {}",
+            ShotFailed => "スクリーンショットに失敗: {}",
+            RecStarted => "録画を開始しました: {}",
+            RecSaved => "録画を保存しました: {}",
+            RecStartFailed => "録画を開始できません: {}",
+            NeedSession => "先にミラーリングを開始してください",
+            ExitCode => "scrcpy が終了しました（終了コード {}）",
+            LogExit => "scrcpy が終了しました（終了コード {}）",
+            ToolbarFallbackLog => "カスタムツールバーが使えないため、ネイティブのタイトルバーに戻しました",
+            CustomBar => "カスタムウィンドウツールバー",
+            CustomBarHint => "scrcpy のタイトルバーを外し、ウィンドウ上部にネイティブ風ツールバーを表示します（回転/スクショ/録画/最小化/閉じる）。次回起動時に反映、失敗時は自動で元に戻ります",
         },
         Lang::Ko => match k {
             AppTitle => "scrcpy 런처",
@@ -515,6 +675,46 @@ pub fn t(lang: Lang, k: K) -> &'static str {
             Disconnecting => "{}에서 연결을 끊는 중...",
             Disconnected => "{} 연결 끊김: {}",
             DisconnectExecFailed => "disconnect 실행 실패: {}",
+            AlreadyRunning => "미러링이 이미 실행 중입니다. 먼저 중지하세요",
+            Bitrate => "비트레이트",
+            BitrateAuto => "자동",
+            BitrateManual => "수동",
+            BitrateHint => "자동은 해상도와 프레임률에 따라 기본값을 고릅니다. 수동은 Mbps로 입력하며 잘못된 값은 자동으로 처리됩니다",
+            Codec => "코덱",
+            CodecH265Hint => "H.265는 HEVC 비디오 확장이 설치되어 있어야 하며 일부 기기에서는 지원되지 않습니다",
+            AudioTransport => "오디오 전송",
+            AudioTransportHint => "Android 11+; 끄면 휴대폰 소리를 전송하지 않습니다",
+            SectionCapture => "스크린샷 및 녹화",
+            ContainerLabel => "녹화 컨테이너",
+            ContainerMkvHint => "MKV는 중단에 강해 예기치 않게 종료되어도 재생됩니다",
+            ContainerMp4Hint => "MP4는 호환성이 좋지만 도중에 중단되면 손상될 수 있습니다(숨김 녹화 강제 종료 시 손상 위험)",
+            LowEnd => "저사양 기기 모드",
+            LowEndHint => "녹화 시 기본 세션을 --record와 함께 다시 시작합니다(전환 시 1~2초 중단). 성능이 낮은 기기에 적합",
+            ShotDir => "스크린샷 폴더",
+            RecDir => "녹화 폴더",
+            Browse => "선택",
+            DirSetShot => "스크린샷 폴더 설정됨: {}",
+            DirSetRec => "녹화 폴더 설정됨: {}",
+            DirPickUnavailable => "폴더 선택 창을 열 수 없습니다. 경로를 직접 입력하세요",
+            DirNotWritable => "폴더를 만들 수 없거나 쓰기 권한이 없습니다: {}",
+            ShotBtn => "스크린샷",
+            RecStart => "녹화 시작",
+            RecStop => "녹화 중지",
+            RotateBtn => "회전",
+            RotateHintOption => "회전: scrcpy 창을 클릭한 뒤 Option+→를 누르세요",
+            RotateHintAlt => "회전: scrcpy 창을 클릭한 뒤 Alt+→를 누르세요",
+            RotateFailed => "회전 실패: scrcpy 창을 앞으로 가져올 수 없습니다. 직접 클릭한 뒤 Alt+→를 누르세요",
+            ShotSaved => "스크린샷 저장됨: {}",
+            ShotFailed => "스크린샷 실패: {}",
+            RecStarted => "녹화 시작됨: {}",
+            RecSaved => "녹화 저장됨: {}",
+            RecStartFailed => "녹화를 시작할 수 없습니다: {}",
+            NeedSession => "먼저 미러링을 시작하세요",
+            ExitCode => "scrcpy 종료됨(종료 코드 {})",
+            LogExit => "scrcpy 종료됨, 종료 코드 {}",
+            ToolbarFallbackLog => "사용자 도구 모음을 사용할 수 없어 기본 제목 표시줄로 되돌렸습니다",
+            CustomBar => "사용자 창 도구 모음",
+            CustomBarHint => "scrcpy 제목 표시줄을 없애고 창 위쪽에 네이티브 스타일 도구 모음을 표시합니다(회전/스크린샷/녹화/최소화/닫기). 다음 시작에 적용되며 실패 시 자동으로 되돌립니다",
         },
     }
 }
@@ -612,43 +812,4 @@ pub fn system_lang() -> Lang {
     }
     #[allow(unreachable_code)]
     Lang::En
-}
-
-// ------------------------------------------------------------------ storing
-
-fn config_path() -> Option<PathBuf> {
-    #[cfg(windows)]
-    let base = std::env::var_os("APPDATA").map(PathBuf::from);
-    #[cfg(target_os = "macos")]
-    let base = std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join("Library").join("Application Support"));
-    #[cfg(target_os = "linux")]
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
-    base.map(|b| b.join("ScrcpyLauncher").join("settings.conf"))
-}
-
-/// Language the user picked last time, if any.
-pub fn load_lang() -> Option<Lang> {
-    let path = config_path()?;
-    let text = std::fs::read_to_string(path).ok()?;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(v) = line.strip_prefix("lang=") {
-            return Lang::from_code(v.trim());
-        }
-    }
-    None
-}
-
-pub fn save_lang(lang: Lang) {
-    let Some(path) = config_path() else { return };
-    if let Some(dir) = path.parent() {
-        if std::fs::create_dir_all(dir).is_err() {
-            return;
-        }
-    }
-    let body = format!("lang={}\n", lang.code());
-    let _ = std::fs::write(path, body);
 }

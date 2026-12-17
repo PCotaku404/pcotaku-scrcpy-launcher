@@ -2,7 +2,7 @@
 ; Installs per-user (no admin rights required).
 
 #define MyAppName "Scrcpy Launcher"
-#define MyAppVersion "1.1.3"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "Scrcpy Launcher contributors"
 #define MyAppExeName "ScrcpyLauncher.exe"
 #define MyAppData "E:\pcotaku-scrcpy-launcher"

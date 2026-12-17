@@ -1,13 +1,18 @@
-Scrcpy Launcher 1.1.3 checksums
+Scrcpy Launcher 1.2.0 checksums
 ==============================
 
 Windows (installer, current user, no admin required):
-  8ec74fdf223e8734710e9a98c7248bb5cb91f9ec9fa0ffd7af6f27d37f9fd16e  ScrcpyLauncher-1.1.3-setup.exe
+  0fb3ee5b215845fdaa4f7b6ff6eb3d95659fe1dcddf550509875e2383bf1dccc  ScrcpyLauncher-1.2.0-setup.exe
 
 macOS Apple Silicon (DMG, ad-hoc signed):
-  88bfb8a33069219ca71411455c797f1ae7d044bf5066b0d2e34c8d8cefca524b  ScrcpyLauncher-1.1.3-arm64.dmg
+  bca0e2af3f45b71aeffd97045ead2e21edeeca83d7318840a09364b25dfeb218  ScrcpyLauncher-1.2.0-arm64.dmg
 
 Linux x86-64 (Debian/Ubuntu package):
+  44375366fc3be6ec87de383d271315bb726876eac4edab6758c170cf70ae6c90  scrcpy-launcher_1.2.0_amd64.deb
+
+Legacy (v1.1.3):
+  8ec74fdf223e8734710e9a98c7248bb5cb91f9ec9fa0ffd7af6f27d37f9fd16e  ScrcpyLauncher-1.1.3-setup.exe
+  88bfb8a33069219ca71411455c797f1ae7d044bf5066b0d2e34c8d8cefca524b  ScrcpyLauncher-1.1.3-arm64.dmg
   218e051aec5d6798d6f0618f5c1a795165c999759ee6e1d717e7a7dd33319f91  scrcpy-launcher_1.1.3_amd64.deb
 
 Legacy (v1.1.2):
